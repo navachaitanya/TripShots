@@ -42,9 +42,8 @@
 }
 
 /* The dashed route joins the trips in the sidebar like stops on a map. */
-.route { position: relative; }
-.route::before {
-  content: ""; position: absolute; left: 21px; top: 22px; bottom: 22px;
+.route > li:not(:last-child)::before {
+  content: ""; position: absolute; left: 21px; top: 22px; bottom: -26px;
   border-left: 2px dashed #b9b8a1;
 }
 

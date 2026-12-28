@@ -3,41 +3,44 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Dialog } from "radix-ui";
-import { Menu, Play, RefreshCw, Upload as UploadIcon, X } from "lucide-react";
+import { Folder as FolderIcon, Images, LayoutGrid, List, Menu, Play, RefreshCw, Upload as UploadIcon, X } from "lucide-react";
 import { api, ApiError } from "@/lib/client";
 import { onUploaded, useUploads } from "@/lib/uploads";
-import type { Folder, Item, ItemPage } from "@/lib/types";
+import type { Folder, Item, ItemPage, Trip } from "@/lib/types";
 import { Loader, Logo } from "./brand";
-import { Gallery } from "./gallery";
+import { Gallery, type Layout } from "./gallery";
 import { isFinished, ProgressBar, totals, UploadPanel } from "./upload-panel";
 import { Viewer } from "./viewer";
 
 type View = "gallery" | "upload";
 const LOADER_MS = 1300;
+const LAYOUT_KEY = "tripshots.layout";
 
 const messageOf = (error: unknown) => (error instanceof ApiError ? error.message : "Something went wrong.");
 
 export function TripShots() {
-  const [folders, setFolders] = useState<Folder[] | null>(null);
+  const [trips, setTrips] = useState<Trip[] | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-  const [folderId, setFolderId] = useState<string | null>(null);
+  const [tripId, setTripId] = useState<string | null>(null);
+  const [personId, setPersonId] = useState<string | null>(null);
   const [view, setView] = useState<View>("gallery");
   const [menuOpen, setMenuOpen] = useState(false);
   const uploads = useUploads();
 
   const load = useCallback(async () => {
     setError(null);
-    setFolders(null);
+    setTrips(null);
     try {
       const [result] = await Promise.all([
-        api<{ folders: Folder[] }>("folders"),
+        api<{ trips: Trip[] }>("folders"),
         new Promise((resolve) => setTimeout(resolve, LOADER_MS)),
       ]);
       const query = new URLSearchParams(location.search);
-      const wanted = result.folders.find((f) => f.id === query.get("trip"));
-      setFolderId((wanted ?? result.folders[0])?.id ?? null);
+      const wanted = result.trips.find((t) => t.id === query.get("trip")) ?? result.trips[0];
+      setTripId(wanted?.id ?? null);
+      setPersonId(wanted?.people.find((p) => p.id === query.get("person"))?.id ?? null);
       setView(query.get("view") === "upload" ? "upload" : "gallery");
-      setFolders(result.folders);
+      setTrips(result.trips);
     } catch (cause) {
       setError(cause instanceof ApiError ? cause : new ApiError(0, "unknown", "Something went wrong."));
     }
@@ -45,11 +48,21 @@ export function TripShots() {
 
   useEffect(() => void load(), [load]);
 
-  function show(id: string, next: View) {
-    setFolderId(id);
+  /** Picks up folders that others have created since the page was opened. */
+  const refreshTrips = useCallback(() => {
+    api<{ trips: Trip[] }>("folders").then((result) => setTrips(result.trips), () => {});
+  }, []);
+
+  function addPerson(id: string, folder: Folder) {
+    setTrips((old) => old && old.map((t) => (t.id !== id || t.people.some((p) => p.id === folder.id) ? t : { ...t, people: [...t.people, folder].sort((a, b) => a.name.localeCompare(b.name)) })));
+  }
+
+  function show(trip: string, person: string | null, next: View) {
+    setTripId(trip);
+    setPersonId(person);
     setView(next);
     setMenuOpen(false);
-    const query = new URLSearchParams({ trip: id, ...(next === "upload" && { view: next }) });
+    const query = new URLSearchParams({ trip, ...(person && { person }), ...(next === "upload" && { view: next }) });
     history.replaceState(null, "", `?${query}`);
   }
 
@@ -65,12 +78,13 @@ export function TripShots() {
     );
   }
 
-  if (!folders) {
+  if (!trips) {
     return <main className="grid min-h-dvh place-content-center"><h1 className="sr-only">TripShots</h1><Loader label="Finding your trips" /></main>;
   }
 
-  const folder = folders.find((f) => f.id === folderId);
-  const trips = <TripList folders={folders} current={folderId} onPick={(id) => show(id, view)} />;
+  const trip = trips.find((t) => t.id === tripId);
+  const person = trip?.people.find((p) => p.id === personId) ?? null;
+  const tripList = <TripList trips={trips} trip={tripId} person={view === "gallery" ? personId : null} onPick={(t, p, gallery) => show(t, p, p || gallery ? "gallery" : view)} />;
   const progress = totals(uploads);
   const busy = uploads.some((u) => u.status !== "failed" && !isFinished(u));
 
@@ -78,7 +92,7 @@ export function TripShots() {
     <div className="min-h-dvh md:grid md:grid-cols-[272px_1fr]">
       <aside className="sticky top-0 hidden h-dvh flex-col gap-8 overflow-y-auto border-r border-line px-4 py-6 md:flex">
         <div className="px-2"><Logo /></div>
-        {trips}
+        {tripList}
       </aside>
 
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-sand px-4 pb-2 pt-[max(8px,env(safe-area-inset-top))] md:hidden">
@@ -92,26 +106,32 @@ export function TripShots() {
                 <Dialog.Title className="text-xl font-bold tracking-tight">Choose a trip</Dialog.Title>
                 <Dialog.Close className="grid size-11 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size={20} /></Dialog.Close>
               </div>
-              {trips}
+              {tripList}
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
       </header>
 
       <main className="min-w-0 px-4 pb-32 pt-6 md:px-10 md:pt-9">
-        {folder ? (
+        {trip ? (
           <>
-            <h1 className="break-words text-3xl font-bold tracking-tight md:text-4xl">{folder.name}</h1>
+            <h1 className="break-words text-3xl font-bold tracking-tight md:text-4xl">{trip.name}</h1>
             <div className="mb-7 mt-5 flex gap-6 border-b border-line" role="group" aria-label="View">
               {(["gallery", "upload"] as const).map((name) => (
-                <button key={name} type="button" aria-pressed={view === name} onClick={() => show(folder.id, name)} className={`-mb-px min-h-11 border-b-[3px] px-0.5 font-semibold ${view === name ? "border-forest text-forest" : "border-transparent text-muted hover:text-ink"}`}>
+                <button key={name} type="button" aria-pressed={view === name} onClick={() => show(trip.id, name === view ? personId : null, name)} className={`-mb-px min-h-11 border-b-[3px] px-0.5 font-semibold ${view === name ? "border-forest text-forest" : "border-transparent text-muted hover:text-ink"}`}>
                   {name === "gallery" ? "Gallery" : "Upload"}
                 </button>
               ))}
             </div>
+            {view === "gallery" && person && <h2 className="mb-5 hidden break-words text-2xl font-bold tracking-tight md:block">{person.name}</h2>}
             {view === "gallery"
-              ? <TripGallery key={folder.id} folder={folder} onUpload={() => show(folder.id, "upload")} />
-              : <UploadPanel folder={folder} uploads={uploads} />}
+              ? (
+                <>
+                  {trip.people.length > 0 && <PeopleBar trip={trip} current={personId} onPick={(id) => show(trip.id, id, "gallery")} />}
+                  <TripGallery key={person?.id ?? trip.id} trip={trip} person={person} onUpload={() => show(trip.id, null, "upload")} onRefresh={refreshTrips} />
+                </>
+              )
+              : <UploadPanel trip={trip} uploads={uploads} onCreated={addPerson} />}
           </>
         ) : (
           <div className="max-w-md pt-10">
@@ -125,8 +145,8 @@ export function TripShots() {
         </footer>
       </main>
 
-      {folder && view === "gallery" && busy && (
-        <button type="button" onClick={() => show(folder.id, "upload")} className="fixed inset-x-4 bottom-[max(16px,env(safe-area-inset-bottom))] z-30 rounded-md border border-line bg-surface px-4 py-3 text-left shadow-[0_8px_28px_rgb(28_42_34/0.18)] md:left-auto md:right-8 md:w-80">
+      {trip && view === "gallery" && busy && (
+        <button type="button" onClick={() => show(trip.id, null, "upload")} className="fixed inset-x-4 bottom-[max(16px,env(safe-area-inset-bottom))] z-30 rounded-md border border-line bg-surface px-4 py-3 text-left shadow-[0_8px_28px_rgb(28_42_34/0.18)] md:left-auto md:right-8 md:w-80">
           <span className="mb-2 flex justify-between text-[15px] font-semibold"><span>Uploading {progress.finished} of {progress.count}</span><span className="tabular-nums">{progress.percent}%</span></span>
           <ProgressBar percent={progress.percent} label="All uploads" />
         </button>
@@ -135,18 +155,36 @@ export function TripShots() {
   );
 }
 
-function TripList({ folders, current, onPick }: { folders: Folder[]; current: string | null; onPick: (id: string) => void }) {
+function TripList({ trips, trip, person, onPick }: { trips: Trip[]; trip: string | null; person: string | null; onPick: (trip: string, person: string | null, gallery?: boolean) => void }) {
   return (
     <nav aria-label="Trips">
-      <ul className={folders.length > 1 ? "route grid gap-1" : "grid gap-1"}>
-        {folders.map((f) => {
-          const active = f.id === current;
+      <ul className="route grid gap-1">
+        {trips.map((t) => {
+          const active = t.id === trip;
           return (
-            <li key={f.id} className="relative">
-              <button type="button" aria-current={active ? "page" : undefined} onClick={() => onPick(f.id)} className={`flex min-h-11 w-full items-center gap-3 rounded-md px-3.5 py-2 text-left ${active ? "bg-moss font-semibold text-forest-deep" : "hover:bg-[#ebe4d4]"}`}>
+            <li key={t.id} className="relative">
+              <button type="button" onClick={() => onPick(t.id, null)} className={`relative flex min-h-11 w-full items-center gap-3 rounded-md px-3.5 py-2 text-left hover:bg-[#ebe4d4] ${active ? "font-semibold text-forest-deep" : ""}`}>
                 <span className={`size-4 shrink-0 rounded-full border-[3px] ${active ? "border-forest bg-surface" : "border-[#a9aa92] bg-sand"}`} aria-hidden />
-                <span className="min-w-0 break-words">{f.name}</span>
+                <span className="min-w-0 break-words">{t.name}</span>
               </button>
+              {active && t.people.length > 0 && (
+                <ul className="mb-2 mt-1 grid gap-0.5 pl-9">
+                  <li>
+                    <button type="button" aria-current={person ? undefined : "page"} onClick={() => onPick(t.id, null, true)} className={`flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[15px] ${person ? "hover:bg-[#ebe4d4]" : "bg-moss font-semibold text-forest-deep"}`}>
+                      <Images size={17} className="shrink-0 text-muted" aria-hidden />
+                      All photos and videos
+                    </button>
+                  </li>
+                  {t.people.map((p) => (
+                    <li key={p.id}>
+                      <button type="button" aria-current={p.id === person ? "page" : undefined} onClick={() => onPick(t.id, p.id)} className={`flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[15px] ${p.id === person ? "bg-moss font-semibold text-forest-deep" : "hover:bg-[#ebe4d4]"}`}>
+                        <FolderIcon size={17} className="shrink-0 text-muted" aria-hidden />
+                        <span className="min-w-0 break-words">{p.name}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           );
         })}
@@ -155,12 +193,41 @@ function TripList({ folders, current, onPick }: { folders: Folder[]; current: st
   );
 }
 
-function TripGallery({ folder, onUpload }: { folder: Folder; onUpload: () => void }) {
+/** On phones the sidebar is hidden, so people can also be picked above the gallery. */
+function PeopleBar({ trip, current, onPick }: { trip: Trip; current: string | null; onPick: (id: string | null) => void }) {
+  const options: { id: string | null; name: string }[] = [{ id: null, name: "All photos and videos" }, ...trip.people];
+  return (
+    <ul className="-mx-4 mb-5 flex gap-2 overflow-x-auto px-4 py-1 md:hidden" aria-label="Show photos of">
+      {options.map(({ id, name }) => (
+        <li key={id ?? "all"} className="shrink-0">
+          <button type="button" aria-pressed={id === current} onClick={() => onPick(id)} className={`btn max-w-52 border px-4 ${id === current ? "border-forest bg-forest text-white" : "border-line bg-surface"}`}><span className="truncate">{name}</span></button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person: Folder | null; onUpload: () => void; onRefresh: () => void }) {
+  const folder = person ?? trip;
   const [items, setItems] = useState<Item[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [open, setOpen] = useState<{ id: string; play: boolean } | null>(null);
+  const [layout, setLayout] = useState<Layout>("thumbnails");
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(LAYOUT_KEY) === "list") setLayout("list");
+    } catch {}
+  }, []);
+
+  function changeLayout(next: Layout) {
+    setLayout(next);
+    try {
+      localStorage.setItem(LAYOUT_KEY, next);
+    } catch {}
+  }
+
   const sentinel = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
 
@@ -191,8 +258,8 @@ function TripGallery({ folder, onUpload }: { folder: Folder; onUpload: () => voi
   }, [load]);
 
   useEffect(() => onUploaded((id, item) => {
-    if (id === folder.id) setItems((old) => old && [item, ...old.filter((i) => i.id !== item.id)]);
-  }), [folder.id]);
+    if (id === folder.id || (!person && trip.people.some((p) => p.id === id))) setItems((old) => old && [item, ...old.filter((i) => i.id !== item.id)]);
+  }), [folder.id, person, trip.people]);
 
   const index = open && items ? items.findIndex((i) => i.id === open.id) : -1;
   const nearEnd = index >= 0 && !!items && index >= items.length - 5;
@@ -218,7 +285,7 @@ function TripGallery({ folder, onUpload }: { folder: Folder; onUpload: () => voi
     return (
       <div className="max-w-md py-8">
         <h2 className="text-xl font-bold tracking-tight">No photos here yet</h2>
-        <p className="mt-1 text-muted">Be the first to add photos and videos from {folder.name}.</p>
+        <p className="mt-1 text-muted">{person ? `${person.name} has not added any photos or videos yet.` : `Be the first to add photos and videos from ${trip.name}.`}</p>
         <button type="button" onClick={onUpload} className="btn mt-5 bg-forest text-white hover:bg-forest-deep"><UploadIcon size={18} aria-hidden /> Upload photos and videos</button>
       </div>
     );
@@ -229,9 +296,14 @@ function TripGallery({ folder, onUpload }: { folder: Folder; onUpload: () => voi
       <div className="mb-7 flex flex-wrap gap-2 max-md:[&>button]:px-3 md:gap-3">
         <button type="button" onClick={onUpload} className="btn bg-forest text-white hover:bg-forest-deep"><UploadIcon size={18} aria-hidden /> Upload yours</button>
         <button type="button" onClick={() => setOpen({ id: items[0].id, play: true })} className="btn border border-line bg-surface hover:bg-moss"><Play size={18} aria-hidden /> Play slideshow</button>
-        <button type="button" onClick={() => load(null)} disabled={loadingMore} className="btn px-3 hover:bg-moss" aria-label="Refresh gallery"><RefreshCw size={18} aria-hidden /></button>
+        <button type="button" onClick={() => { load(null); onRefresh(); }} disabled={loadingMore} className="btn px-3 hover:bg-moss" aria-label="Refresh gallery"><RefreshCw size={18} aria-hidden /></button>
+        <div role="group" aria-label="Layout" className="flex rounded-md border border-line bg-surface p-0.5 md:ml-auto">
+          {([["thumbnails", "Thumbnails", LayoutGrid], ["list", "List", List]] as const).map(([value, label, Icon]) => (
+            <button key={value} type="button" aria-pressed={layout === value} onClick={() => changeLayout(value)} className={`flex h-10 items-center gap-2 rounded-sm px-3 text-[15px] font-semibold ${layout === value ? "bg-moss text-forest-deep" : "text-muted hover:text-ink"}`}><Icon size={18} aria-hidden /> {label}</button>
+          ))}
+        </div>
       </div>
-      <Gallery items={items} onOpen={(i) => setOpen({ id: items[i].id, play: false })} />
+      <Gallery items={items} layout={layout} onOpen={(i) => setOpen({ id: items[i].id, play: false })} />
       <div ref={sentinel} />
       {loadingMore && next && <p role="status" className="py-8 text-center text-muted">Loading more</p>}
       {problem}

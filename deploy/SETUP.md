@@ -1,8 +1,14 @@
 # TripShots setup
 
-## 1. Google Drive folder
-Create one folder, for example `TripShots`, and inside it one folder per trip. The page lists those
-trip folders; new ones appear within about 20 seconds of reloading. You do **not** need to share the folder publicly.
+## 1. Google Drive folders
+Create one main folder, and inside it one folder per trip. Inside a trip, each person has a folder:
+
+    TripShots              the main folder: use this link in step 2
+      SileruTrip           a trip: shown in the sidebar
+        Asha               a person: holds what Asha uploads
+
+Friends create their own folder on the upload page. You can also create folders in Google Drive; they appear within
+about 20 seconds of reloading. You do **not** need to share any of them.
 
 ## 2. Google access (once, about 10 minutes)
 A share link alone cannot accept uploads, so the app needs permission from your Google account.

@@ -12,7 +12,7 @@ export type Upload = {
   key: number;
   file: File;
   folder: Folder;
-  uploader: string;
+  trip: Folder;
   status: "waiting" | "uploading" | "retrying" | "done" | "duplicate" | "failed";
   sent: number;
   error?: string;
@@ -50,14 +50,14 @@ export function onUploaded(fn: (folderId: string, item: Item) => void) {
   return () => void doneListeners.delete(fn);
 }
 
-export function addFiles(files: File[], folder: Folder, uploader: string) {
+export function addFiles(files: File[], folder: Folder, trip: Folder) {
   const same = (u: Upload, f: File) =>
     u.folder.id === folder.id && u.status !== "failed" && u.file.name === f.name && u.file.size === f.size && u.file.lastModified === f.lastModified;
   const added = files
     .filter((file) => !uploads.some((u) => same(u, file)))
     .map((file): Upload => {
       const error = file.size === 0 ? "This file is empty." : mediaType(file.name, file.type) ? undefined : "Only photos and videos can be added.";
-      return { key: nextKey++, file, folder, uploader, status: error ? "failed" : "waiting", sent: 0, error };
+      return { key: nextKey++, file, folder, trip, status: error ? "failed" : "waiting", sent: 0, error };
     });
   uploads = [...uploads, ...added];
   listeners.forEach((fn) => fn());
@@ -172,7 +172,7 @@ function sendChunk(ticket: string, offset: number, body: ArrayBuffer, onProgress
   });
 }
 
-async function run({ key, file, folder, uploader }: Upload) {
+async function run({ key, file, folder }: Upload) {
   let tries = 0;
   let offset: number | null = tickets.has(key) ? null : 0;
 
@@ -189,7 +189,7 @@ async function run({ key, file, folder, uploader }: Upload) {
         const started = await api<{ ticket: string } | { duplicate: Item }>("uploads", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ folderId: folder.id, name: file.name, size: file.size, type: file.type, lastModified: file.lastModified, uploader }),
+          body: JSON.stringify({ folderId: folder.id, name: file.name, size: file.size, type: file.type, lastModified: file.lastModified }),
         });
         if ("duplicate" in started) return complete(started.duplicate, "duplicate");
         ticket = started.ticket;

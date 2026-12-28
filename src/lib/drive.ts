@@ -1,5 +1,5 @@
 import "server-only";
-import type { Folder, Item, ItemPage } from "./types";
+import type { Folder, Item, ItemPage, Trip } from "./types";
 
 // GOOGLE_API_BASE is only set for local testing against scripts/mock-drive.mjs.
 const TEST_BASE = process.env.GOOGLE_API_BASE;
@@ -101,34 +101,96 @@ const quote = (value: string) => `'${value.replace(/\\/g, "\\\\").replace(/'/g, 
 
 // ---- Folders ----
 
-let folderCache: { at: number; folders: Folder[] } | null = null;
+const MAX_PEOPLE = 100;
+let tripCache: { at: number; trips: Trip[] } | null = null;
+// Drive can take a moment to list a new folder, so new ones are added to the list for a while.
+const justCreated = new Map<string, { at: number; tripId: string; folder: Folder }>();
 
-export async function listFolders(maxAgeMs = 20_000): Promise<Folder[]> {
-  assertConfigured();
-  if (folderCache && Date.now() - folderCache.at < maxAgeMs) return folderCache.folders;
-  const folders: Folder[] = [];
-  let pageToken = "";
-  do {
-    const page = await list({
-      q: `${quote(rootFolderId())} in parents and mimeType = '${FOLDER_TYPE}' and trashed = false`,
-      fields: "nextPageToken,files(id,name)",
-      orderBy: "name_natural",
-      pageSize: "200",
-      ...(pageToken && { pageToken }),
-    });
-    folders.push(...page.files.map(({ id, name }) => ({ id, name })));
-    pageToken = page.nextPageToken ?? "";
-  } while (pageToken);
-  folderCache = { at: Date.now(), folders };
-  return folders;
+async function subfolders(parents: string[]): Promise<DriveFile[]> {
+  const found: DriveFile[] = [];
+  // A query has a length limit, so ask about a few parents at a time.
+  for (let i = 0; i < parents.length; i += 40) {
+    let pageToken = "";
+    do {
+      const page = await list({
+        q: `(${inParents(parents.slice(i, i + 40))}) and mimeType = '${FOLDER_TYPE}' and trashed = false`,
+        fields: "nextPageToken,files(id,name,parents)",
+        orderBy: "name_natural",
+        pageSize: "200",
+        ...(pageToken && { pageToken }),
+      });
+      found.push(...page.files);
+      pageToken = page.nextPageToken ?? "";
+    } while (pageToken);
+  }
+  return found;
 }
 
-/** Only direct subfolders of the shared root are reachable; the token itself can see the whole Drive. */
-export async function requireFolder(id: string): Promise<Folder> {
-  const find = (folders: Folder[]) => folders.find((f) => f.id === id);
-  const folder = find(await listFolders(60_000)) ?? find(await listFolders(3_000));
-  if (!folder) throw new DriveError(404, "folder_missing", "This trip folder no longer exists.");
-  return folder;
+const inParents = (ids: string[]) => ids.map((id) => `${quote(id)} in parents`).join(" or ");
+const byName = (a: Folder, b: Folder) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+
+export async function listTrips(maxAgeMs = 20_000): Promise<Trip[]> {
+  assertConfigured();
+  if (tripCache && Date.now() - tripCache.at < maxAgeMs) return tripCache.trips;
+  const trips: Trip[] = (await subfolders([rootFolderId()])).map(({ id, name }) => ({ id, name, people: [] }));
+  for (const { id, name, parents } of await subfolders(trips.map((t) => t.id))) {
+    trips.find((t) => parents?.includes(t.id))?.people.push({ id, name });
+  }
+  for (const [id, { at, tripId, folder }] of justCreated) {
+    if (Date.now() - at > 60_000) justCreated.delete(id);
+    const trip = trips.find((t) => t.id === tripId);
+    if (trip && !trip.people.some((p) => p.id === id)) trip.people.push(folder);
+  }
+  trips.forEach((t) => t.people.sort(byName));
+  tripCache = { at: Date.now(), trips };
+  return trips;
+}
+
+type Place = { trip: Trip; person: Folder | null };
+
+function findPlace(trips: Trip[], id: string): Place | null {
+  for (const trip of trips) {
+    if (trip.id === id) return { trip, person: null };
+    const person = trip.people.find((p) => p.id === id);
+    if (person) return { trip, person };
+  }
+  return null;
+}
+
+/** Only trips and the folders of people in them are reachable; the token itself can see the whole Drive. */
+export async function requirePlace(id: string): Promise<Place> {
+  const place = findPlace(await listTrips(60_000), id) ?? findPlace(await listTrips(3_000), id);
+  if (!place) throw new DriveError(404, "folder_missing", "This folder no longer exists.");
+  return place;
+}
+
+let creating: Promise<unknown> = Promise.resolve();
+
+/** Creates a person's folder in a trip, or returns the one that already has that name. */
+export function createPerson(tripId: string, name: string): Promise<Folder> {
+  // One at a time, because Drive itself allows two folders with the same name.
+  const result = creating.then(async () => {
+    const { trip, person } = await requirePlace(tripId);
+    if (person) throw new DriveError(400, "bad_request", "Folders can only be created inside a trip.");
+    const fresh = (await listTrips(0)).find((t) => t.id === trip.id) ?? trip;
+    const same = fresh.people.find((p) => byName(p, { id: "", name }) === 0);
+    if (same) return same;
+    if (fresh.people.length >= MAX_PEOPLE) throw new DriveError(400, "too_many", "This trip has too many folders. Ask the owner to add yours.");
+    const res = await call(`${API}/drive/v3/files?supportsAllDrives=true&fields=id,name`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json; charset=UTF-8" },
+      body: JSON.stringify({ name, mimeType: FOLDER_TYPE, parents: [trip.id] }),
+    });
+    if (!res.ok) throw await toDriveError(res);
+    const created: DriveFile = await res.json();
+    const folder = { id: created.id, name: created.name };
+    justCreated.set(folder.id, { at: Date.now(), tripId: trip.id, folder });
+    fresh.people.push(folder);
+    fresh.people.sort(byName);
+    return folder;
+  });
+  creating = result.catch(() => {});
+  return result;
 }
 
 // ---- Items ----
@@ -144,6 +206,7 @@ function remember(file: DriveFile) {
 const isMedia = (type: string) => /^(image|video)\//.test(type) && !type.startsWith("image/svg");
 
 export function toItem(file: DriveFile): Item {
+  const place = file.parents?.[0] && tripCache ? findPlace(tripCache.trips, file.parents[0]) : null;
   return {
     id: file.id,
     name: file.name,
@@ -151,14 +214,16 @@ export function toItem(file: DriveFile): Item {
     mimeType: file.mimeType,
     size: Number(file.size ?? 0),
     uploadedAt: file.createdTime,
-    uploader: file.appProperties?.uploader ?? null,
+    uploader: place?.person?.name ?? file.appProperties?.uploader ?? null,
   };
 }
 
 export async function listItems(folderId: string, pageToken: string | null): Promise<ItemPage> {
-  await requireFolder(folderId);
+  const { trip, person } = await requirePlace(folderId);
+  // A trip shows everything in it: the folders of all people, and files placed in the trip folder itself.
+  const parents = person ? [person.id] : [trip.id, ...trip.people.map((p) => p.id)];
   const page = await list({
-    q: `${quote(folderId)} in parents and trashed = false and (mimeType contains 'image/' or mimeType contains 'video/')`,
+    q: `(${inParents(parents)}) and trashed = false and (mimeType contains 'image/' or mimeType contains 'video/')`,
     fields: `nextPageToken,files(${FILE_FIELDS})`,
     orderBy: "createdTime desc",
     pageSize: "60",
@@ -169,7 +234,7 @@ export async function listItems(folderId: string, pageToken: string | null): Pro
   return { items: files.map(toItem), nextPageToken: page.nextPageToken ?? null };
 }
 
-/** File metadata, after checking the file is a photo or video inside one of the trip folders. */
+/** File metadata, after checking the file is a photo or video inside one of the trips. */
 export async function requireFile(id: string): Promise<DriveFile> {
   if (!/^[\w-]{5,200}$/.test(id)) throw new DriveError(404, "not_found", "File not found.");
   const cached = metaCache.get(id);
@@ -180,7 +245,7 @@ export async function requireFile(id: string): Promise<DriveFile> {
   }
   const parent = file.parents?.[0];
   if (file.trashed || !parent || !isMedia(file.mimeType)) throw new DriveError(404, "not_found", "File not found.");
-  await requireFolder(parent);
+  await requirePlace(parent);
   return file;
 }
 

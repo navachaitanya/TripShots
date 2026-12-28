@@ -48,9 +48,10 @@ const add = (f) => (files.set(f.id, { createdTime: new Date().toISOString(), tra
 add({ id: "private-file", name: "private.jpg", mimeType: "image/jpeg", parents: ["other-folder"], data: Buffer.from("secret") });
 
 const people = ["Asha", "Ravi Kumar", "Meera", null];
+people.forEach((name, i) => name && add({ id: `person-${i}`, name, mimeType: FOLDER, parents: ["folder-4"] }));
 for (let i = 0; i < 75; i++) {
   add({
-    id: `seed-photo-${i}`, name: `IMG_${2000 + i}.HEIC`, mimeType: "image/heif", parents: ["folder-4"], size: "3400000", scene: i,
+    id: `seed-photo-${i}`, name: `IMG_${2000 + i}.HEIC`, mimeType: "image/heif", parents: [people[i % 4] ? `person-${i % 4}` : "folder-4"], size: "3400000", scene: i,
     createdTime: new Date(Date.now() - i * 2.2e6 - (i > 11 ? 8.64e7 : 0)).toISOString(),
     ...(people[i % 4] && { appProperties: { uploader: people[i % 4] } }), data: Buffer.from("x"),
   });
@@ -92,11 +93,14 @@ createServer(async (req, res) => {
     const f = files.get(url.pathname.slice(7).replace(/=s\d+$/, ""));
     return res.writeHead(200, { "Content-Type": "image/png" }).end(previews[f.scene % previews.length]);
   }
+  if (url.pathname === "/drive/v3/files" && req.method === "POST") {
+    return send(200, view(add({ id: `folder-${randomUUID()}`, ...JSON.parse(await read(req)) })));
+  }
   if (url.pathname === "/drive/v3/files") {
     const q = url.searchParams.get("q");
-    const parent = q.match(/^'([^']+)' in parents/)[1];
+    const parents = [...q.matchAll(/'([^']+)' in parents/g)].map((m) => m[1]);
     const name = q.match(/name = '(.*)'$/)?.[1].replace(/\\(.)/g, "$1");
-    let found = [...files.values()].filter((f) => f.parents.includes(parent) && (q.includes(FOLDER) ? f.mimeType === FOLDER : f.mimeType !== FOLDER) && (!name || f.name === name));
+    let found = [...files.values()].filter((f) => f.parents.some((id) => parents.includes(id)) && (q.includes(FOLDER) ? f.mimeType === FOLDER : f.mimeType !== FOLDER) && (!name || f.name === name));
     if (url.searchParams.get("orderBy")?.startsWith("createdTime")) found.sort((a, b) => b.createdTime.localeCompare(a.createdTime));
     const from = Number(url.searchParams.get("pageToken") ?? 0), size = Number(url.searchParams.get("pageSize"));
     return send(200, { files: found.slice(from, from + size).map(view), ...(found.length > from + size && { nextPageToken: String(from + size) }) });

@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { createUploadSession, DriveError, findDuplicate, putChunk, requireFolder } from "@/lib/drive";
+import { createUploadSession, DriveError, findDuplicate, putChunk, requirePlace } from "@/lib/drive";
 import { json, respond } from "@/lib/http";
 import { mediaType } from "@/lib/media-types";
 import { seal, unseal } from "@/lib/seal";
@@ -9,8 +9,7 @@ const TICKET = "x-upload-ticket";
 const bad = (message: string, code = "bad_request") => new DriveError(400, code, message);
 
 /** Drive allows 124 bytes for a property name and value together. */
-function cleanName(value: unknown): string {
-  let name = String(value ?? "").replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim();
+function shorten(name: string): string {
   while (Buffer.byteLength(name) > 100) name = [...name].slice(0, -1).join("");
   return name;
 }
@@ -20,22 +19,21 @@ export const POST = (req: NextRequest) =>
   respond(async () => {
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") throw bad("Invalid request.");
-    const uploader = cleanName(body.uploader);
     const name = String(body.name ?? "").replace(/[\p{Cc}/\\]/gu, "_").slice(0, 250);
     const size = Number(body.size);
-    if (!uploader) throw bad("Enter your name first.");
     if (!name) throw bad("The file has no name.");
     if (!Number.isSafeInteger(size) || size <= 0) throw bad("This file is empty.", "bad_file");
     const type = mediaType(name, String(body.type ?? ""));
     if (!type) throw bad("Only photos and videos can be added.", "bad_file");
-    const folder = await requireFolder(String(body.folderId ?? ""));
+    const { person: folder } = await requirePlace(String(body.folderId ?? ""));
+    if (!folder) throw bad("Choose or create your folder first.");
 
     const duplicate = await findDuplicate(folder.id, name, size);
     if (duplicate) return json({ duplicate });
 
     const modified = Number(body.lastModified);
     const lastModified = modified > 0 && modified <= 8.64e15 ? modified : null;
-    const uri = await createUploadSession({ folderId: folder.id, name, size, type, uploader, lastModified });
+    const uri = await createUploadSession({ folderId: folder.id, name, size, type, uploader: shorten(folder.name), lastModified });
     return json({ ticket: seal({ uri, size }) });
   });
 

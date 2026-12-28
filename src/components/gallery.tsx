@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Film, Image as ImageIcon, Play } from "lucide-react";
-import { formatDay, formatTime, previewUrl } from "@/lib/client";
+import { Download, Film, Image as ImageIcon, Play } from "lucide-react";
+import { formatDay, formatSize, formatTime, mediaUrl, previewUrl } from "@/lib/client";
 import type { Item } from "@/lib/types";
 
-export function Gallery({ items, onOpen }: { items: Item[]; onOpen: (index: number) => void }) {
+export type Layout = "thumbnails" | "list";
+
+export function Gallery({ items, layout, onOpen }: { items: Item[]; layout: Layout; onOpen: (index: number) => void }) {
   const days: { day: string; entries: { item: Item; index: number }[] }[] = [];
   items.forEach((item, index) => {
     const day = formatDay(item.uploadedAt);
@@ -16,9 +18,9 @@ export function Gallery({ items, onOpen }: { items: Item[]; onOpen: (index: numb
   return (
     <div className="grid gap-8">
       {days.map(({ day, entries }) => (
-        <section key={day}>
+        <section key={day} className="min-w-0">
           <h2 className="mb-3 font-sans text-[15px] font-semibold text-muted">Added {/^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : day}</h2>
-          <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 sm:gap-x-3 lg:grid-cols-4 2xl:grid-cols-6">
+          {layout === "list" ? <Rows entries={entries} onOpen={onOpen} /> : <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 sm:gap-x-3 lg:grid-cols-4 2xl:grid-cols-6">
             {entries.map(({ item, index }) => (
               <li key={item.id}>
                 <button type="button" onClick={() => onOpen(index)} className="group block w-full text-left" aria-label={`Open ${item.kind} ${item.name}, added by ${item.uploader ?? "the owner"}`}>
@@ -30,17 +32,38 @@ export function Gallery({ items, onOpen }: { items: Item[]; onOpen: (index: numb
                 </button>
               </li>
             ))}
-          </ul>
+          </ul>}
         </section>
       ))}
     </div>
   );
 }
 
+function Rows({ entries, onOpen }: { entries: { item: Item; index: number }[]; onOpen: (index: number) => void }) {
+  return (
+    <ul className="divide-y divide-line rounded-md border border-line bg-surface">
+      {entries.map(({ item, index }) => (
+        <li key={item.id} className="flex items-center gap-1 pr-2">
+          <button type="button" onClick={() => onOpen(index)} className="group flex min-w-0 flex-1 items-center gap-3.5 rounded-md p-2.5 text-left hover:bg-moss" aria-label={`Open ${item.kind} ${item.name}, added by ${item.uploader ?? "the owner"}`}>
+            <span className="w-14 shrink-0"><Thumb item={item} small /></span>
+            <span className="grid min-w-0 flex-1 gap-x-6 lg:grid-cols-[minmax(0,1fr)_10rem_5.500rem_5.500rem] lg:items-center">
+              <span className="truncate font-medium">{item.name}</span>
+              <span className="truncate text-sm text-muted">{item.uploader ?? "From Drive"}<span className="lg:hidden"> · {formatTime(item.uploadedAt)} · {formatSize(item.size)}</span></span>
+              <time dateTime={item.uploadedAt} className="hidden text-sm text-muted lg:block">{formatTime(item.uploadedAt)}</time>
+              <span className="hidden text-right text-sm tabular-nums text-muted lg:block">{formatSize(item.size)}</span>
+            </span>
+          </button>
+          <a href={`${mediaUrl(item.id)}?download`} download={item.name} className="grid size-11 shrink-0 place-items-center rounded-md text-forest hover:bg-moss" aria-label={`Download original of ${item.name}`}><Download size={19} /></a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 const RETRY_MS = [4000, 10_000, 25_000, 60_000];
 
 /** Drive takes a moment to make previews of new files, so try again a few times. */
-function Thumb({ item }: { item: Item }) {
+function Thumb({ item, small = false }: { item: Item; small?: boolean }) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -49,7 +72,7 @@ function Thumb({ item }: { item: Item }) {
 
   return (
     <span className="relative grid aspect-square place-items-center overflow-hidden rounded-sm bg-[#e6ddcb]">
-      {state !== "ready" && <Icon size={28} className="text-muted" aria-hidden />}
+      {state !== "ready" && <Icon size={small ? 20 : 28} className="text-muted" aria-hidden />}
       {state !== "missing" && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
@@ -69,7 +92,7 @@ function Thumb({ item }: { item: Item }) {
         />
       )}
       {item.kind === "video" && (
-        <span className="absolute bottom-2 left-2 grid size-8 place-items-center rounded-full bg-night/80 text-white"><Play size={15} fill="currentColor" aria-hidden /></span>
+        <span className={`absolute grid place-items-center ${small ? "bottom-1 left-1 size-5" : "bottom-2 left-2 size-8"} rounded-full bg-night/80 text-white`}><Play size={small ? 9 : 15} fill="currentColor" aria-hidden /></span>
       )}
     </span>
   );

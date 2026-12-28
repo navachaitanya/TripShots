@@ -39,3 +39,5 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
 - Setup and deployment steps: `deploy/SETUP.md`.
 - Deployment: Docker Compose (`compose.yaml`), with `setup-deploy-run.sh` on the server for first setup and
   updates. GitHub Actions tests and can deploy. `compose.demo.yaml` runs with a simulated Drive.
+- Folders: main folder > trip > one folder per person. Friends create their own on the upload page, or the owner
+  creates them in Drive. Uploads only go into a person's folder. The gallery shows everyone, or one person.

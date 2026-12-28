@@ -1,73 +1,80 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, CircleAlert, Copy, Film, FolderOpen, Image as ImageIcon, Images, RotateCw } from "lucide-react";
-import { formatDay, formatSize, formatTime } from "@/lib/client";
+import { Check, CircleAlert, Copy, Film, FolderHeart, FolderOpen, FolderPlus, Image as ImageIcon, Images, RotateCw } from "lucide-react";
+import { api, ApiError, formatDay, formatSize, formatTime } from "@/lib/client";
 import { addFiles, clearFinished, retryFailed, type Upload } from "@/lib/uploads";
 import { mediaType } from "@/lib/media-types";
-import type { Folder } from "@/lib/types";
+import type { Folder, Trip } from "@/lib/types";
 
 // Naming HEIC here asks iPhones to hand over the original instead of a JPEG copy.
 const ACCEPT = "image/*,video/*,image/heic,image/heif,.heic,.heif,.dng,.mov,.mp4";
-const NAME_KEY = "tripshots.name";
+const folderKey = (tripId: string) => `tripshots.folder.${tripId}`;
 
-export function UploadPanel({ folder, uploads }: { folder: Folder; uploads: Upload[] }) {
-  const [name, setName] = useState("");
-  const [nameMissing, setNameMissing] = useState(false);
+export function UploadPanel({ trip, uploads, onCreated }: { trip: Trip; uploads: Upload[]; onCreated: (tripId: string, folder: Folder) => void }) {
+  const [mineId, setMineId] = useState<string | null>(null);
+  const [missing, setMissing] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const nameInput = useRef<HTMLInputElement>(null);
+  const chooser = useRef<HTMLDivElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
   const queue = useRef<HTMLDivElement>(null);
+  const mine = trip.people.find((p) => p.id === mineId) ?? null;
 
   useEffect(() => {
+    setMissing(false);
     try {
-      setName(localStorage.getItem(NAME_KEY) ?? "");
+      setMineId(localStorage.getItem(folderKey(trip.id)));
     } catch {}
-  }, []);
+  }, [trip.id]);
 
-  function hasName() {
-    if (name.trim()) return true;
-    setNameMissing(true);
-    nameInput.current?.focus();
+  function choose(folder: Folder | null) {
+    setMineId(folder?.id ?? null);
+    setMissing(false);
+    try {
+      if (folder) localStorage.setItem(folderKey(trip.id), folder.id);
+      else localStorage.removeItem(folderKey(trip.id));
+    } catch {}
+  }
+
+  function hasFolder() {
+    if (mine) return true;
+    setMissing(true);
+    chooser.current?.scrollIntoView({ block: "center" });
+    chooser.current?.querySelector<HTMLElement>("button, input")?.focus({ preventScroll: true });
     return false;
   }
 
   function add(list: FileList | null) {
-    if (!list?.length || !hasName()) return;
-    addFiles(Array.from(list), folder, name.trim());
+    if (!list?.length || !hasFolder() || !mine) return;
+    addFiles(Array.from(list), mine, trip);
     // On phones the progress list starts below the screen, so bring it into view.
     requestAnimationFrame(() => queue.current?.scrollIntoView({ block: "start" }));
   }
 
   function pick(input: React.RefObject<HTMLInputElement | null>) {
-    if (hasName()) input.current?.click();
+    if (hasFolder()) input.current?.click();
   }
 
   return (
     <div className="grid max-w-3xl gap-6">
-      <div>
-        <label htmlFor="uploader" className="mb-1.5 block font-semibold">Your name</label>
-        <input
-          id="uploader"
-          ref={nameInput}
-          value={name}
-          maxLength={40}
-          autoComplete="name"
-          aria-invalid={nameMissing}
-          aria-describedby="uploader-help"
-          onChange={(e) => {
-            setName(e.target.value);
-            setNameMissing(false);
-            try {
-              localStorage.setItem(NAME_KEY, e.target.value.trim());
-            } catch {}
-          }}
-          className={`h-12 w-full max-w-sm rounded-md border bg-surface px-3.5 text-base ${nameMissing ? "border-clay" : "border-line"}`}
-        />
-        <p id="uploader-help" className={`mt-1.5 text-sm ${nameMissing ? "font-semibold text-clay" : "text-muted"}`}>
-          {nameMissing ? "Enter your name first, so everyone knows who added the photos." : "Shown next to everything you add."}
-        </p>
+      <div ref={chooser}>
+        {mine ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <p className="flex min-w-0 items-center gap-2.5 text-lg"><FolderHeart size={22} className="shrink-0 text-forest" aria-hidden /><span className="min-w-0 break-words">Your folder: <strong>{mine.name}</strong></span></p>
+            <button type="button" onClick={() => choose(null)} className="btn px-3 text-forest hover:bg-moss">Change</button>
+          </div>
+        ) : (
+          <FolderChooser
+            trip={trip}
+            missing={missing}
+            onChoose={choose}
+            onCreated={(folder) => {
+              onCreated(trip.id, folder);
+              choose(folder);
+            }}
+          />
+        )}
       </div>
 
       <div
@@ -76,7 +83,7 @@ export function UploadPanel({ folder, uploads }: { folder: Folder; uploads: Uplo
         onDrop={(e) => { e.preventDefault(); setDragging(false); add(e.dataTransfer.files); }}
         className={`rounded-lg border-2 border-dashed px-5 py-8 sm:px-8 sm:py-10 ${dragging ? "border-forest bg-moss" : "border-[#b9b8a1] bg-surface"}`}
       >
-        <h2 className="text-xl font-bold tracking-tight">Add to {folder.name}</h2>
+        <h2 className="text-xl font-bold tracking-tight">Add photos and videos</h2>
         <p className="mt-1 max-w-prose text-muted">
           Choose as many as you like. TripShots sends each file as it is, with no resizing or editing.
           <span className="hidden md:inline"> You can also drop files here.</span>
@@ -106,6 +113,63 @@ export function UploadPanel({ folder, uploads }: { folder: Folder; uploads: Uplo
         </div>
       </details>
     </div>
+  );
+}
+
+function FolderChooser({ trip, missing, onChoose, onCreated }: { trip: Trip; missing: boolean; onChoose: (folder: Folder) => void; onCreated: (folder: Folder) => void }) {
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    if (!name.trim()) return setError("Enter your name first.");
+    setBusy(true);
+    setError(null);
+    try {
+      const { folder } = await api<{ folder: Folder }>("folders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tripId: trip.id, name }),
+      });
+      onCreated(folder);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The folder could not be created.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="folder-title" className={`rounded-lg border bg-surface px-5 py-5 sm:px-8 sm:py-6 ${missing ? "border-clay" : "border-line"}`}>
+      <h2 id="folder-title" className="text-xl font-bold tracking-tight">Choose your folder</h2>
+      <p role={missing ? "alert" : undefined} className={`mt-1 ${missing ? "font-semibold text-clay" : "text-muted"}`}>
+        {missing ? "Choose or create your folder first, then add your photos." : "Everything you add goes into the folder with your name."}
+      </p>
+      {trip.people.length > 0 && (
+        <ul className="mt-4 flex flex-wrap gap-2">
+          {trip.people.map((person) => (
+            <li key={person.id} className="min-w-0"><button type="button" onClick={() => onChoose(person)} className="btn max-w-full border border-line bg-sand px-4 hover:bg-moss"><span className="truncate">{person.name}</span></button></li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={create} className="mt-5">
+        <label htmlFor="folder-name" className="mb-1.5 block font-semibold">{trip.people.length ? "Not in the list? Enter your name" : "Your name"}</label>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <input
+            id="folder-name"
+            value={name}
+            maxLength={40}
+            autoComplete="name"
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "folder-error" : undefined}
+            onChange={(e) => { setName(e.target.value); setError(null); }}
+            className={`h-12 w-full rounded-md border bg-white px-3.5 text-base sm:max-w-72 ${error ? "border-clay" : "border-line"}`}
+          />
+          <button type="submit" disabled={busy} className="btn h-12 bg-forest text-white hover:bg-forest-deep disabled:opacity-60"><FolderPlus size={19} aria-hidden /> {busy ? "Creating" : "Create my folder"}</button>
+        </div>
+        {error && <p id="folder-error" role="alert" className="mt-1.5 text-sm font-semibold text-clay">{error}</p>}
+      </form>
+    </section>
   );
 }
 
@@ -161,7 +225,7 @@ function UploadRow({ upload: u }: { upload: Upload }) {
     waiting: "Waiting",
     uploading: `${formatSize(u.sent)} of ${formatSize(u.file.size)}`,
     retrying: "Connection lost. Trying again",
-    done: `${u.uploader}, ${when}`,
+    done: `Uploaded ${when}`,
     duplicate: "Already in this trip",
     failed: u.error ?? "Upload failed",
   }[u.status];
@@ -171,7 +235,7 @@ function UploadRow({ upload: u }: { upload: Upload }) {
       <div className="min-w-0">
         <p className="truncate font-medium">{u.file.name}</p>
         <p className={`text-sm ${u.status === "failed" ? "text-clay" : u.status === "retrying" ? "text-ochre" : "text-muted"}`}>
-          {status}<span className="text-muted">{u.status !== "uploading" && ` · ${formatSize(u.file.size)}`} · {u.folder.name}</span>
+          {status}<span className="text-muted">{u.status !== "uploading" && ` · ${formatSize(u.file.size)}`} · {u.trip.name} / {u.folder.name}</span>
         </p>
         {(u.status === "uploading" || u.status === "retrying") && <div className="mt-2"><ProgressBar percent={percent} label={u.file.name} /></div>}
       </div>
