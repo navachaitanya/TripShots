@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { DriveError, fetchContent, listFolderFiles, requireFile, requirePlace, toDriveError, type DriveFile } from "./drive";
+import { isClosed, REFUSED } from "./download-rules";
 import type { DownloadPlan } from "./types";
 import type { ZipEntry } from "./zip";
 
@@ -11,7 +12,7 @@ const MAX_PLANS = 100;
 export const MAX_SELECTED = 2000;
 
 type StoredFile = { id: string; path: string; size: number; modified: number };
-type Plan = { at: number; name: string; parts: StoredFile[][] };
+type Plan = { at: number; name: string; folders: string[]; parts: StoredFile[][] };
 const shared = globalThis as typeof globalThis & { tripshotsDownloads?: Map<string, Plan> };
 const plans = (): Map<string, Plan> => (shared.tripshotsDownloads ??= new Map());
 
@@ -31,10 +32,10 @@ function unique(path: string, used: Set<string>): string {
   return result;
 }
 
-/** Works out what goes into which ZIP file. Without `ids` it is everything in the folder. */
-export async function planDownload(folderId: string, ids: string[] | null): Promise<DownloadPlan> {
+/** Works out what goes into which ZIP file. Without `ids` it is everything in the folder. Files in closed folders are left out. */
+export async function planDownload(folderId: string, ids: string[] | null, closed: Set<string>): Promise<DownloadPlan> {
   const { trip, person } = await requirePlace(folderId);
-  const files: DriveFile[] = [];
+  let files: DriveFile[] = [];
   if (ids) {
     const distinct = [...new Set(ids)];
     for (let i = 0; i < distinct.length; i += 10) files.push(...(await Promise.all(distinct.slice(i, i + 10).map(requireFile))));
@@ -42,6 +43,12 @@ export async function planDownload(folderId: string, ids: string[] | null): Prom
     files.push(...(await listFolderFiles(person ? [person.id] : [trip.id, ...trip.people.map((p) => p.id)])));
   }
   if (!files.length) throw new DriveError(404, "empty", "There is nothing to download here yet.");
+  const found = files.length;
+  if (closed.size) {
+    const open = await Promise.all(files.map(async (f) => !isClosed(closed, await requirePlace(f.parents![0]))));
+    files = files.filter((_, i) => open[i]);
+    if (!files.length) throw REFUSED();
+  }
 
   const folderOf = new Map(trip.people.map((p) => [p.id, safe(p.name)]));
   const used = new Set<string>();
@@ -65,14 +72,16 @@ export async function planDownload(folderId: string, ids: string[] | null): Prom
   for (const [id, plan] of all) if (Date.now() - plan.at > PLAN_MS || all.size >= MAX_PLANS) all.delete(id);
   const id = randomBytes(18).toString("base64url");
   const name = [trip.name, person?.name, ids && "selected"].filter(Boolean).join(" - ");
-  all.set(id, { at: Date.now(), name: safe(name), parts });
-  return { id, parts: parts.map((part) => ({ files: part.length, bytes: part.reduce((sum, f) => sum + f.size, 0) })) };
+  all.set(id, { at: Date.now(), name: safe(name), folders: [...new Set(files.map((f) => f.parents![0]))], parts });
+  return { id, skipped: found - files.length, parts: parts.map((part) => ({ files: part.length, bytes: part.reduce((sum, f) => sum + f.size, 0) })) };
 }
 
-export function openPart(id: string, number: number): { name: string; entries: ZipEntry[] } {
+export async function openPart(id: string, number: number, closed: Set<string>): Promise<{ name: string; entries: ZipEntry[] }> {
   const plan = plans().get(id);
   const part = plan?.parts[number - 1];
   if (!plan || !part) throw new DriveError(410, "expired", "This download has expired. Go back to TripShots and start it again.");
+  // Downloads can be turned off after this one was prepared.
+  if (closed.size) for (const folder of plan.folders) if (isClosed(closed, await requirePlace(folder))) throw REFUSED();
   const entries = part.map(({ id: fileId, path, size, modified }) => ({
     path,
     size,

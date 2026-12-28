@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requireRole, requireSameSite } from "@/lib/access";
+import { closedFolders } from "@/lib/download-rules";
 import { MAX_SELECTED, planDownload } from "@/lib/downloads";
 import { DriveError } from "@/lib/drive";
 import { json, respond } from "@/lib/http";
@@ -15,5 +16,5 @@ export const POST = (req: NextRequest) =>
       throw new DriveError(400, "bad_request", "Invalid request.");
     }
     if (ids?.length > MAX_SELECTED) throw new DriveError(400, "too_many", `Select at most ${MAX_SELECTED} files, or download the whole folder.`);
-    return json(await planDownload(String(body.folderId ?? ""), ids));
+    return json(await planDownload(String(body.folderId ?? ""), ids, await closedFolders(req)));
   });

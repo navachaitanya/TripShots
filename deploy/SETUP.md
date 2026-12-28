@@ -140,7 +140,7 @@ them: `grep ^ADMIN_ .env.local`. On your PC, set both yourself. The password nee
 digits and dashes. After changing either one, run `./setup-deploy-run.sh`; this signs the superadmin out everywhere.
 
 The sidebar has **Overview** (totals), **Live** (what happens right now), **Visitors**, **Shared links** (links made for
-one person), **Uploads** (per person), **Users** (Google accounts and their roles), **Logged in**
+one person), **Uploads** (per person), **Downloads** (on or off for each trip and folder), **Users** (Google accounts and their roles), **Logged in**
 (devices, with sign-out), **Passcode** (shared and personal) and **Google sign-in**. People with the role Admin can manage everything except other admins.
 
 Everything is off at first, so anyone with the link can view and upload. Changes on the admin page apply at once:
@@ -148,6 +148,7 @@ Everything is off at first, so anyone with the link can view and upload. Changes
 | Switch | What it does |
 |---|---|
 | Uploads | Off: only admins can add files. The gallery stays available. |
+| Downloads | Off for a trip or one folder: friends can view, but only admins can download or share the files. |
 | Shared passcode | Everyone enters one passcode per device. Saving a new one signs everyone out. |
 | Security check | Adds Cloudflare Turnstile to the passcode page. |
 | Google sign-in | People use their Google account. You approve them and set their role. |

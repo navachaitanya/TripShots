@@ -1,4 +1,5 @@
-export type Folder = { id: string; name: string };
+/** `noDownload` is set when only admins can download from it. */
+export type Folder = { id: string; name: string; noDownload?: boolean };
 
 /** A trip folder with one folder inside it per person. */
 export type Trip = Folder & { people: Folder[] };
@@ -12,6 +13,8 @@ export type Item = {
   uploadedAt: string;
   /** The person whose folder holds the file. null when it was put straight in the trip folder in Google Drive */
   uploader: string | null;
+  /** The folder that holds the file: of a person, or of the trip itself */
+  folderId: string | null;
   /** The date that the gallery is ordered by, as local time without a zone */
   date?: string;
   /** Views and reactions. Missing on files that were just uploaded */
@@ -141,7 +144,8 @@ export type Count = { photos: number; videos: number };
 export type Counts = Record<string, Count>;
 
 /** ZIP files that are ready to be downloaded */
-export type DownloadPlan = { id: string; parts: { files: number; bytes: number }[] };
+/** `skipped` files are in folders that are closed for downloads. */
+export type DownloadPlan = { id: string; skipped: number; parts: { files: number; bytes: number }[] };
 
 type Amounts = { photos: number; videos: number; photoBytes: number; videoBytes: number };
 

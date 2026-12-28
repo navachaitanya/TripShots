@@ -344,6 +344,37 @@ const set = async (body) => {
   return result;
 };
 try {
+  // Downloads per folder
+  const allow = (who, id, allowed) => who("admin/downloads", { method: "PATCH", body: { id, allowed } });
+  const viewer = visitor("10.0.0.61");
+  await viewer("session");
+  const planOf = (who, body) => who("downloads", { method: "POST", body });
+  const inMine = (await owner(`items?folder=${mine.id}`)).body.items;
+  const photo = inMine.find((i) => i.kind === "photo"), clip = inMine.find((i) => i.kind === "video");
+  const ways = async (who) => (await Promise.all([who(`media/${photo.id}?download`), who(`media/${photo.id}`), who(`media/${clip.id}?download`), who(`preview/${photo.id}?w=2048&share`), who(`playable/${clip.id}?small`, { method: "POST" }), who(`playable/${clip.id}/file?small`), who(`playable/${clip.id}/file?share`), planOf(who, { folderId: mine.id }), planOf(who, { folderId: "folder-1", ids: [photo.id] })])).map((r) => r.status);
+  const early = (await planOf(viewer, { folderId: mine.id })).body.id;
+  check("only admins can turn downloads off", (await allow(viewer, mine.id, false)).status !== 200 && (await viewer("admin/downloads")).status !== 200);
+  check("downloads are only set for folders in the trips", (await allow(owner, "other-folder", false)).status === 404 && (await allow(owner, mine.id, "no")).status === 400);
+  check("downloads can be turned off for one folder", (await allow(owner, mine.id, false)).status === 200 && (await viewer("folders")).body.trips.find((t) => t.id === "folder-1").people.find((p) => p.id === mine.id).noDownload === true);
+  const refusedWays = await ways(viewer);
+  check("then every way to download is refused", refusedWays.every((s) => s === 403), refusedWays);
+  check("a download that was prepared before is refused", (await viewer(`downloads/${early}?part=1`)).status === 403);
+  // New files in the demo have no preview, so that part uses a photo that was there before.
+  await allow(owner, "person-0", false);
+  const views = (await Promise.all([viewer("preview/seed-photo-0?w=2048"), viewer(`media/${clip.id}`), viewer(`items?folder=${mine.id}`)])).map((r) => r.status);
+  check("viewing still works", views.every((s) => s === 200), views);
+  const rest = (await planOf(viewer, { folderId: "folder-4" })).body;
+  check("a whole trip downloads without the closed folder", rest.skipped === 19 && rest.parts?.reduce((sum, p) => sum + p.files, 0) === 56, rest);
+  await allow(owner, "person-0", true);
+  check("admins can still download", (await owner(`media/${photo.id}?download`)).status === 200 && (await planOf(owner, { folderId: mine.id })).body.skipped === 0);
+  await allow(owner, mine.id, true);
+  await allow(owner, "folder-1", false);
+  const refusedTrip = await ways(viewer);
+  check("turning off a trip covers its folders", refusedTrip.every((s) => s === 403) && (await planOf(viewer, { folderId: "folder-1" })).status === 403, refusedTrip);
+  check("other trips are not affected", (await planOf(viewer, { folderId: "folder-4" })).status === 200);
+  await allow(owner, "folder-1", true);
+  check("downloads can be turned on again", (await viewer(`media/${photo.id}?download`)).status === 200 && (await viewer(`downloads/${early}?part=1`)).status === 200);
+
   check("the passcode cannot be switched on before it is set", before.passcode.isSet || (await set({ passcode: true })).status === 400);
   check("short passcodes are refused", (await set({ newPasscode: "short" })).status === 400);
   check("other sites cannot change settings", (await owner("admin", { method: "PATCH", body: { uploads: false }, headers: { origin: "https://evil.example" } })).status === 403);
@@ -447,6 +478,7 @@ try {
   check("others can still sign in", (await visitor("10.0.0.7")("session/passcode", { method: "POST", body: { passcode: "three other hills" } })).status === 200);
 } finally {
   for (const email of ["x@example.test", "y@example.test"]) await owner("admin/members", { method: "DELETE", body: { email } });
+  for (const id of ["folder-1", "person-0", mine.id]) await owner("admin/downloads", { method: "PATCH", body: { id, allowed: true } });
   await set({ passcode: false, google: false, captcha: false, uploads: true });
 }
 check("the site is open again", (await request("folders")).status === 200);

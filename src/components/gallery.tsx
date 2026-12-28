@@ -9,8 +9,8 @@ import { SocialLine, socialText } from "./reactions";
 
 export type Layout = "thumbnails" | "list";
 
-/** `selected` is null while nothing is being selected. */
-type Selection = { selected: Set<string> | null; onToggle: (ids: string[], on: boolean) => void };
+/** `selected` is null while nothing is being selected. Files that are `locked` can only be viewed. */
+type Selection = { locked: (item: Item) => boolean; selected: Set<string> | null; onToggle: (ids: string[], on: boolean) => void };
 type Social = { onPeople: (item: Item) => void };
 
 const dayName = (day: string) => (/^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : day);
@@ -26,7 +26,7 @@ function headingOf(item: Item, sort: Sort): string {
 const inTile = (item: Item, sort: Sort) => (sort.by === "size" ? formatSize(item.size) : formatTime(item.date ?? item.uploadedAt));
 const byFileName = (sort: Sort) => sort.by === "name" || sort.by === "number" || sort.by === "namedate";
 
-export function Gallery({ items, sort, layout, onOpen, selected, onToggle, onPeople }: { items: Item[]; sort: Sort; layout: Layout; onOpen: (index: number) => void } & Selection & Social) {
+export function Gallery({ items, sort, layout, onOpen, locked, selected, onToggle, onPeople }: { items: Item[]; sort: Sort; layout: Layout; onOpen: (index: number) => void } & Selection & Social) {
   const days: { day: string; entries: { item: Item; index: number }[] }[] = [];
   items.forEach((item, index) => {
     const day = headingOf(item, sort);
@@ -40,13 +40,13 @@ export function Gallery({ items, sort, layout, onOpen, selected, onToggle, onPeo
         <section key={day} className="min-w-0">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="font-sans text-[15px] font-semibold text-muted">{day}</h2>
-            {selected && <DayToggle ids={entries.map(({ item }) => item.id)} selected={selected} onToggle={onToggle} />}
+            {selected && <DayToggle ids={entries.filter(({ item }) => !locked(item)).map(({ item }) => item.id)} selected={selected} onToggle={onToggle} />}
           </div>
-          {layout === "list" ? <Rows entries={entries} onOpen={onOpen} selected={selected} onToggle={onToggle} onPeople={onPeople} /> : <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 sm:gap-x-3 lg:grid-cols-4 2xl:grid-cols-6">
+          {layout === "list" ? <Rows entries={entries} onOpen={onOpen} locked={locked} selected={selected} onToggle={onToggle} onPeople={onPeople} /> : <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 sm:gap-x-3 lg:grid-cols-4 2xl:grid-cols-6">
             {entries.map(({ item, index }) => (
               <li key={item.id}>
-                <button type="button" {...action(item, index, { selected, onToggle, onOpen })} className="group block w-full text-left">
-                  <Thumb item={item} picked={selected ? selected.has(item.id) : undefined} />
+                <button type="button" {...action(item, index, { locked, selected, onToggle, onOpen })} className="group block w-full text-left disabled:opacity-45">
+                  <Thumb item={item} picked={selected && !locked(item) ? selected.has(item.id) : undefined} />
                   <span className="mt-1.5 flex items-baseline justify-between gap-2 px-0.5 text-sm">
                     <span className="truncate font-medium">{byFileName(sort) ? item.name : (item.uploader ?? "From Drive")}</span>
                     {!byFileName(sort) && <span className="shrink-0 text-muted">{inTile(item, sort)}</span>}
@@ -63,26 +63,28 @@ export function Gallery({ items, sort, layout, onOpen, selected, onToggle, onPeo
 }
 
 /** A tile opens the file, or selects it while selecting. */
-function action(item: Item, index: number, { selected, onToggle, onOpen }: Selection & { onOpen: (index: number) => void }) {
+function action(item: Item, index: number, { locked, selected, onToggle, onOpen }: Selection & { onOpen: (index: number) => void }) {
   const about = `${item.kind} ${item.name}, added by ${item.uploader ?? "the owner"}`;
   if (!selected) return { onClick: () => onOpen(index), "aria-label": `Open ${about}, ${socialText(item)}` };
+  if (locked(item)) return { disabled: true, "aria-label": `Downloads are turned off for ${about}` };
   const on = selected.has(item.id);
   return { onClick: () => onToggle([item.id], !on), "aria-pressed": on, "aria-label": `Select ${about}` };
 }
 
 function DayToggle({ ids, selected, onToggle }: { ids: string[]; selected: Set<string>; onToggle: Selection["onToggle"] }) {
+  if (!ids.length) return null;
   const all = ids.every((id) => selected.has(id));
   return <button type="button" onClick={() => onToggle(ids, !all)} className="-my-2.5 min-h-11 shrink-0 rounded-md px-2.5 text-[15px] font-semibold text-forest hover:bg-moss">{all ? "Deselect group" : "Select group"}</button>;
 }
 
-function Rows({ entries, onOpen, selected, onToggle, onPeople }: { entries: { item: Item; index: number }[]; onOpen: (index: number) => void } & Selection & Social) {
+function Rows({ entries, onOpen, locked, selected, onToggle, onPeople }: { entries: { item: Item; index: number }[]; onOpen: (index: number) => void } & Selection & Social) {
   return (
     <ul className="divide-y divide-line rounded-md border border-line bg-surface">
       {entries.map(({ item, index }) => (
         <li key={item.id} className="flex items-center gap-1 pr-2">
           <div className="min-w-0 flex-1">
-          <button type="button" {...action(item, index, { selected, onToggle, onOpen })} className="group flex w-full min-w-0 items-center gap-3.5 rounded-md p-2.5 pb-1 text-left hover:bg-moss">
-            <span className="w-14 shrink-0"><Thumb item={item} small picked={selected ? selected.has(item.id) : undefined} /></span>
+          <button type="button" {...action(item, index, { locked, selected, onToggle, onOpen })} className="group flex w-full min-w-0 disabled:opacity-45 items-center gap-3.5 rounded-md p-2.5 pb-1 text-left hover:bg-moss">
+            <span className="w-14 shrink-0"><Thumb item={item} small picked={selected && !locked(item) ? selected.has(item.id) : undefined} /></span>
             <span className="grid min-w-0 flex-1 gap-x-6 lg:grid-cols-[minmax(0,1fr)_10rem_5.500rem_5.500rem] lg:items-center">
               <span className="min-w-0 truncate font-medium">{item.name}</span>
               <span className="truncate text-sm text-muted">{item.uploader ?? "From Drive"}<span className="lg:hidden"> · {formatTime(item.uploadedAt)} · {formatSize(item.size)}</span></span>
@@ -92,7 +94,7 @@ function Rows({ entries, onOpen, selected, onToggle, onPeople }: { entries: { it
           </button>
           <div className="pl-[78px]"><SocialLine item={item} onPeople={selected ? null : onPeople} /></div>
           </div>
-          {!selected && <a href={`${mediaUrl(item.id)}?download`} download={item.name} className="grid size-11 shrink-0 place-items-center rounded-md text-forest hover:bg-moss" aria-label={`Download original of ${item.name}`}><Download size={19} /></a>}
+          {!selected && !locked(item) && <a href={`${mediaUrl(item.id)}?download`} download={item.name} className="grid size-11 shrink-0 place-items-center rounded-md text-forest hover:bg-moss" aria-label={`Download original of ${item.name}`}><Download size={19} /></a>}
         </li>
       ))}
     </ul>

@@ -239,7 +239,7 @@ export function TripShots() {
               ? (
                 <>
                   {trip.people.length > 0 && <PeopleBar trip={trip} counts={counts} current={personId} onPick={(id) => show(trip.id, id, "gallery")} />}
-                  <TripGallery key={person?.id ?? trip.id} trip={trip} person={person} onUpload={canUpload ? () => show(trip.id, null, "upload") : null} onRefresh={refreshTrips} />
+                  <TripGallery key={person?.id ?? trip.id} trip={trip} person={person} admin={session.role === "admin"} onUpload={canUpload ? () => show(trip.id, null, "upload") : null} onRefresh={refreshTrips} />
                 </>
               )
               : <UploadPanel trip={trip} mine={mine} uploads={uploads} estimate={estimate} onCreate={startCreating} onOpenFolders={() => setMenuOpen(true)} />}
@@ -365,8 +365,11 @@ function PeopleBar({ trip, counts, current, onPick }: { trip: Trip; counts: Coun
   );
 }
 
-function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person: Folder | null; onUpload: (() => void) | null; onRefresh: () => void }) {
+function TripGallery({ trip, person, admin, onUpload, onRefresh }: { trip: Trip; person: Folder | null; admin: boolean; onUpload: (() => void) | null; onRefresh: () => void }) {
   const folder = person ?? trip;
+  /** Downloads are off for everything shown here */
+  const closed = Boolean(trip.noDownload || person?.noDownload);
+  const locked = (item: Item) => !admin && Boolean(trip.noDownload || trip.people.find((p) => p.id === item.folderId)?.noDownload);
   const [items, setItems] = useState<Item[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -469,18 +472,19 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
   async function selectAll() {
     if (selectingAll.current || !items) return;
     selectingAll.current = true;
-    toggle(items.map((i) => i.id), true);
+    const pick = (list: Item[]) => toggle(list.filter((i) => !locked(i)).map((i) => i.id), true);
+    pick(items);
     let page = next;
     while (page) {
       const result = await load(page);
       if (!result) break;
-      toggle(result.items.map((i) => i.id), true);
+      pick(result.items);
       page = result.nextPageToken;
     }
     selectingAll.current = false;
   }
 
-  const picked = selected && items ? items.filter((i) => selected.has(i.id)) : [];
+  const picked = selected && items ? items.filter((i) => selected.has(i.id) && !locked(i)) : [];
 
   const problem = error && (
     <div role="alert" className="mt-6 flex flex-wrap items-center gap-4 rounded-md border border-line bg-surface px-4 py-3">
@@ -503,7 +507,8 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
 
   return (
     <>
-      {selected ? (
+      {closed && <p className="mb-5 max-w-prose text-muted">{admin ? `Downloads are turned off for this ${person ? "folder" : "trip"}. Only admins can download here.` : `Downloads are turned off for this ${person ? "folder" : "trip"}. You can view everything.`}</p>}
+      {selected && (admin || !closed) ? (
         <div role="region" aria-label="Selection" className="sticky top-[calc(max(8px,env(safe-area-inset-top))+52px)] z-10 -mx-4 mb-5 flex items-center gap-1 border-b border-line bg-sand px-4 py-2.5 md:top-0 md:-mx-10 md:px-10">
           <p role="status" className="mr-auto min-w-0 font-semibold">
             {picked.length ? `${picked.length} selected` : <>Choose<span className="hidden sm:inline"> photos and videos</span></>}
@@ -520,8 +525,10 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
       <div className="mb-7 flex flex-wrap gap-2 max-md:[&>button]:px-3 md:gap-3">
         {onUpload && <button type="button" onClick={onUpload} className="btn bg-forest text-white hover:bg-forest-deep"><UploadIcon size={18} aria-hidden /> Upload yours</button>}
         <button type="button" onClick={() => setOpen({ id: items[0].id, play: true })} className="btn border border-line bg-surface hover:bg-moss"><Play size={18} aria-hidden /> Play slideshow</button>
+        {(admin || !closed) && <>
         <button type="button" onClick={() => setDownload({ folderId: folder.id, title: `Download ${person ? `${person.name}'s folder` : "all folders"}` })} className="btn border border-line bg-surface hover:bg-moss"><Download size={18} aria-hidden /> {person ? "Download folder" : "Download all"}</button>
         <button type="button" onClick={() => setSelected(new Set())} className="btn border border-line bg-surface hover:bg-moss"><CheckSquare size={18} aria-hidden /> Select</button>
+        </>}
         <button type="button" onClick={() => { load(null); onRefresh(); }} disabled={loadingMore} className="btn px-3 hover:bg-moss" aria-label="Refresh gallery"><RefreshCw size={18} aria-hidden /></button>
         <div role="group" aria-label="Order" className="flex rounded-md border border-line bg-surface md:ml-auto">
           <select aria-label="Sort by" value={sort.by} onChange={(e) => { const by = e.target.value as SortKey; changeSort({ by, dir: SORTS[by].first }); }} className="h-11 rounded-l-md bg-transparent pl-3 pr-1 text-[15px] font-semibold">
@@ -538,12 +545,12 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
         </div>
       </div>
       )}
-      <Gallery items={items} sort={sort} layout={layout} onOpen={(i) => setOpen({ id: items[i].id, play: false })} selected={selected} onToggle={toggle} onPeople={setPeople} />
+      <Gallery items={items} sort={sort} layout={layout} onOpen={(i) => setOpen({ id: items[i].id, play: false })} locked={locked} selected={admin || !closed ? selected : null} onToggle={toggle} onPeople={setPeople} />
       <DownloadDialog request={download} onClose={() => setDownload(null)} />
       <div ref={sentinel} />
       {loadingMore && next && <p role="status" className="py-8 text-center text-muted">Loading more</p>}
       {problem}
-      {open && index >= 0 && <Viewer items={items} index={index} autoPlay={open.play} onIndex={(i) => setOpen({ ...open, id: items[i].id })} onClose={() => setOpen(null)} onSocial={setSocial} onPeople={setPeople} onSend={(item) => setSending([item])} />}
+      {open && index >= 0 && <Viewer items={items} index={index} locked={locked} autoPlay={open.play} onIndex={(i) => setOpen({ ...open, id: items[i].id })} onClose={() => setOpen(null)} onSocial={setSocial} onPeople={setPeople} onSend={(item) => setSending([item])} />}
       <SendDialog items={sending} onClose={() => setSending(null)} />
       <PeopleDialog item={people} onClose={() => setPeople(null)} />
     </>

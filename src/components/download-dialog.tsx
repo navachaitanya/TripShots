@@ -58,6 +58,7 @@ function Parts({ request }: { request: DownloadRequest }) {
     <>
       <Dialog.Description className="mt-1 text-muted">
         {files.toLocaleString()} {files === 1 ? "file" : "files"}, {formatSize(bytes)}, in original quality.
+        {plan.skipped > 0 && ` ${plan.skipped.toLocaleString()} ${plan.skipped === 1 ? "file is" : "files are"} left out, because downloads are turned off for their folder.`}
         {several && ` Split into ${plan.parts.length} ZIP files. Download them one at a time.`}
       </Dialog.Description>
       <ul className="mt-5 grid gap-2">

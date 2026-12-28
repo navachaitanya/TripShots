@@ -54,6 +54,10 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
   views, reactions, downloads, uploads and created folders of the browsers that opened it. The page removes via from the address.
 - Personal passcodes (2026-12-28): made in Admin > Passcode, shown once, stored as an HMAC. They work when the passcode
   switch is on, with or without a shared passcode.
+- Zoom in the viewer (2026-12-28): scroll wheel, trackpad, pinch, double tap, buttons and + - 0 keys, up to 8x, drag to move.
+  Works for videos too, with the browser's controls hidden while zoomed. From 1.8x a photo loads its original for detail.
+- Downloads per folder (2026-12-28): the admin can turn downloads off for a trip or for one person's folder. The server refuses
+  originals, ZIP files and sharing copies there. Viewing stays possible, so videos can still be saved by technical means.
 - Sending files (2026-12-28): Share in the viewer and for a selection (up to 100) passes the files to other apps through the
   phone's share menu, as Optimized (2048 px, 1080p), Compressed (1280 px, 720p) or Original. In rounds, because Android
   accepts about 10 files at a time. Browsers without a share menu for files save them instead. Sharing a gallery sends a link.

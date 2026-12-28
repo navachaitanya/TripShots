@@ -220,6 +220,7 @@ export function toItem(file: DriveFile): Item {
     size: Number(file.size ?? 0),
     uploadedAt: file.createdTime,
     uploader: place?.person?.name ?? file.appProperties?.uploader ?? null,
+    folderId: file.parents?.[0] ?? null,
     ticket: linkTicket(file.id),
   };
 }

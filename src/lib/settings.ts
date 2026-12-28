@@ -14,6 +14,8 @@ export type PasscodePerson = { id: string; name: string; role: PasscodeRole; has
 export type Settings = {
   /** When false, only admins can upload. */
   uploads: boolean;
+  /** Trips and folders whose files can only be viewed */
+  noDownloads: string[];
   /** `version` changes with every new passcode, which signs out everyone who used the old one. */
   passcode: { enabled: boolean; hash: string | null; version: string; role: PasscodeRole };
   captcha: { enabled: boolean };
@@ -25,6 +27,7 @@ export type Settings = {
 // Everything starts switched off, so the site is open until the owner decides otherwise.
 const DEFAULTS: Settings = {
   uploads: true,
+  noDownloads: [],
   passcode: { enabled: false, hash: null, version: "", role: "uploader" },
   captcha: { enabled: false },
   google: { enabled: false, newAccounts: "pending" },

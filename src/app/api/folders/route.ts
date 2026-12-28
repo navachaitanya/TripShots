@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requireRole, requireSameSite } from "@/lib/access";
+import { markedTrips } from "@/lib/download-rules";
 import { createPerson, DriveError, listTrips } from "@/lib/drive";
 import { json, respond } from "@/lib/http";
 import { cleanFolderName } from "@/lib/names";
@@ -8,7 +9,7 @@ import { noteFolderCreated } from "@/lib/social";
 export const GET = (req: NextRequest) =>
   respond(async () => {
     await requireRole(req, "viewer");
-    return json({ trips: await listTrips() });
+    return json({ trips: await markedTrips() });
   });
 
 /** Creates a folder for a person inside a trip. */

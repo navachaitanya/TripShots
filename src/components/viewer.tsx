@@ -8,17 +8,23 @@ import { castItem, useCast } from "@/lib/cast";
 import { api, ApiError, BASE, formatDay, formatSize, formatTime, mediaUrl, previewUrl } from "@/lib/client";
 import type { Item, PlayableState, Social } from "@/lib/types";
 import { ReactionBar, sendSocial } from "./reactions";
+import { Zoom, type ZoomLevel } from "./zoom";
 
 const SLIDE_MS = 5000;
 /** Someone who only swipes past has not looked at it. */
 const VIEW_MS = 1000;
 const counted = new Set<string>();
+/** Photos that every browser can show as they are, so zooming in can load the real pixels. */
+const SHOWS_ORIGINAL = /^image\/(jpeg|png|webp|avif)$/;
+const MAX_DETAIL_BYTES = 40e6;
 const iconButton = "grid size-11 shrink-0 place-items-center rounded-md hover:bg-night-soft disabled:opacity-30";
 
-export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial, onPeople, onSend }: {
+export function Viewer({ items, index, autoPlay, locked, onIndex, onClose, onSocial, onPeople, onSend }: {
   items: Item[];
   index: number;
   autoPlay: boolean;
+  /** Files that can only be viewed */
+  locked: (item: Item) => boolean;
   onIndex: (index: number) => void;
   onClose: () => void;
   onSocial: (id: string, social: Social) => void;
@@ -30,7 +36,12 @@ export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial, onP
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const video = useRef<HTMLVideoElement>(null);
-  const touch = useRef<{ x: number; y: number } | null>(null);
+  const [level, setLevel] = useState<ZoomLevel>("none");
+  const zoomTo = useCallback((next: ZoomLevel) => {
+    setLevel(next);
+    // Someone who looks closely does not want the next photo to appear.
+    if (next !== "none") setPlaying(false);
+  }, []);
   const cast = useCast();
 
   const [videoPlaying, setVideoPlaying] = useState(false);
@@ -110,23 +121,28 @@ export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial, onP
             <button type="button" className={`${iconButton} ${cast.device ? "bg-moss text-forest hover:bg-white" : ""}`} onClick={showOnTv} aria-label={cast.device ? `Stop casting to ${cast.device}` : "Show on TV"}>
               {appleVideo ? <Airplay size={21} /> : <Cast size={21} />}
             </button>
+            {!locked(item) && <>
             <button type="button" className={iconButton} onClick={() => { setPlaying(false); video.current?.pause(); onSend(item); }} aria-label={item.kind === "video" ? "Share this video" : "Share this photo"}><Share2 size={21} /></button>
             <a className={iconButton} href={`${mediaUrl(item.id)}?download`} download={item.name} aria-label={`Download original, ${formatSize(item.size)}`}><Download size={21} /></a>
+            </>}
           </div>
 
           <div
             className="relative min-h-0 flex-1"
-            onTouchStart={(e) => { touch.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }}
-            onTouchEnd={(e) => {
-              const start = touch.current;
-              touch.current = null;
-              if (!start || (window.visualViewport?.scale ?? 1) > 1.05) return;
-              const dx = e.changedTouches[0].clientX - start.x;
-              const dy = e.changedTouches[0].clientY - start.y;
-              if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(dx < 0 ? 1 : -1);
-            }}
           >
-            <Media key={item.id} item={item} videoRef={video} autoPlay={playing && !cast.device} onLoaded={() => setLoadedId(item.id)} onPlaying={setVideoPlaying} onEnded={() => playing && advance()} />
+            <Zoom
+              key={item.id}
+              video={item.kind === "video"}
+              playing={videoPlaying}
+              onTogglePlay={() => { const v = video.current; if (v?.paused) v.play().catch(() => {}); else v?.pause(); }}
+              onLevel={zoomTo}
+              onSwipe={go}
+              // The menu of a long press or right click offers to save the file.
+              style={locked(item) ? { WebkitTouchCallout: "none" } : undefined}
+              onContextMenu={(e) => { if (locked(item)) e.preventDefault(); }}
+            >
+            <Media item={item} level={level} locked={locked(item)} videoRef={video} autoPlay={playing && !cast.device} onLoaded={() => setLoadedId(item.id)} onPlaying={setVideoPlaying} onEnded={() => playing && advance()} />
+            </Zoom>
             <button type="button" className={`${iconButton} absolute left-2 top-1/2 -mt-6 hidden bg-night/70 md:grid`} disabled={index === 0} onClick={() => go(-1)} aria-label="Previous"><ChevronLeft size={26} /></button>
             <button type="button" className={`${iconButton} absolute right-2 top-1/2 -mt-6 hidden bg-night/70 md:grid`} disabled={!hasNext} onClick={() => go(1)} aria-label="Next"><ChevronRight size={26} /></button>
           </div>
@@ -143,8 +159,10 @@ export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial, onP
   );
 }
 
-function Media({ item, videoRef, autoPlay, onLoaded, onPlaying, onEnded }: {
+function Media({ item, level, locked, videoRef, autoPlay, onLoaded, onPlaying, onEnded }: {
   item: Item;
+  level: ZoomLevel;
+  locked: boolean;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   autoPlay: boolean;
   onLoaded: () => void;
@@ -196,7 +214,7 @@ function Media({ item, videoRef, autoPlay, onLoaded, onPlaying, onEnded }: {
           <p className="font-semibold">{copy?.state === "waiting" ? "Waiting to prepare this video" : `Preparing this video${copy?.percent ? `: ${copy.percent}%` : ""}`}</p>
           <p className="mt-1 text-[#a9b5ab]">This browser cannot play the original format, so TripShots is making a copy it can play. This happens only once.</p>
         </div>
-        <a className="btn bg-moss text-forest hover:bg-white" href={`${mediaUrl(item.id)}?download`} download={item.name}><Download size={18} aria-hidden /> Download original</a>
+        {!locked && <a className="btn bg-moss text-forest hover:bg-white" href={`${mediaUrl(item.id)}?download`} download={item.name}><Download size={18} aria-hidden /> Download original</a>}
       </div>
     );
   }
@@ -204,8 +222,8 @@ function Media({ item, videoRef, autoPlay, onLoaded, onPlaying, onEnded }: {
   if (stage === "failed") {
     return (
       <div className="grid h-full place-content-center justify-items-center gap-4 px-6 text-center">
-        <p className="max-w-sm">This browser cannot show {item.name}. The original is safe and can be downloaded.</p>
-        <a className="btn bg-moss text-forest hover:bg-white" href={`${mediaUrl(item.id)}?download`} download={item.name}><Download size={18} aria-hidden /> Download original</a>
+        <p className="max-w-sm">{!locked ? `This browser cannot show ${item.name}. The original is safe and can be downloaded.` : item.kind === "photo" ? `${item.name} cannot be shown yet. New photos can take a few minutes.` : `This browser cannot play ${item.name}.`}</p>
+        {!locked && <a className="btn bg-moss text-forest hover:bg-white" href={`${mediaUrl(item.id)}?download`} download={item.name}><Download size={18} aria-hidden /> Download original</a>}
       </div>
     );
   }
@@ -216,7 +234,9 @@ function Media({ item, videoRef, autoPlay, onLoaded, onPlaying, onEnded }: {
         ref={videoRef}
         // AirPlay hands this address to the TV, which cannot sign in, so it carries its own ticket.
         src={`${stage === "copy" ? `${BASE}/api/playable/${item.id}/file` : mediaUrl(item.id)}${"webkitShowPlaybackTargetPicker" in HTMLVideoElement.prototype ? `?t=${item.ticket}` : ""}`}
-        controls
+        // They would grow and move with the picture. While zoomed, a tap plays and pauses.
+        controls={level === "none"}
+        controlsList={locked ? "nodownload" : undefined}
         playsInline
         autoPlay={autoPlay}
         preload="metadata"
@@ -245,8 +265,10 @@ function Media({ item, videoRef, autoPlay, onLoaded, onPlaying, onEnded }: {
       />
     );
   }
+  const sharpen = level === "detail" && stage === "preview" && !locked && SHOWS_ORIGINAL.test(item.mimeType) && item.size <= MAX_DETAIL_BYTES;
   return (
-    // eslint-disable-next-line @next/next/no-img-element
+    <>
+    {/* eslint-disable-next-line @next/next/no-img-element */}
     <img
       key={stage}
       src={stage === "preview" ? previewUrl(item.id, 2048) : mediaUrl(item.id)}
@@ -255,5 +277,9 @@ function Media({ item, videoRef, autoPlay, onLoaded, onPlaying, onEnded }: {
       onLoad={onLoaded}
       onError={() => setStage(stage === "preview" ? "original" : "failed")}
     />
+    {/* Lies exactly over the preview, and shows as it arrives. */}
+    {/* eslint-disable-next-line @next/next/no-img-element */}
+    {sharpen && <img src={mediaUrl(item.id)} alt="" className="absolute inset-0 size-full object-contain" />}
+    </>
   );
 }

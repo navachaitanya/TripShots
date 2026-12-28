@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requireMediaAccess } from "@/lib/access";
+import { requireDownload } from "@/lib/download-rules";
 import { fetchContent, requireFile, toDriveError } from "@/lib/drive";
 import { attachment, respond } from "@/lib/http";
 import { counted } from "@/lib/live";
@@ -12,6 +13,8 @@ export const GET = (req: NextRequest, ctx: RouteContext<"/api/media/[id]">) =>
     await requireMediaAccess(req, id);
     const file = await requireFile(id);
     const download = req.nextUrl.searchParams.has("download");
+    // Photos are shown as previews, so their originals are only for downloading. Videos need the original to play.
+    if (download || file.mimeType.startsWith("image/")) await requireDownload(req, file);
     const res = await fetchContent(file.id, req.headers.get("range"), req.signal);
     if (!res.ok && res.status !== 416) throw await toDriveError(res);
     // A continued download asks for the rest of the file, which is not another download.

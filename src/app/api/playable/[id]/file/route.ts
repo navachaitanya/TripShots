@@ -2,6 +2,7 @@ import { open } from "node:fs/promises";
 import { Readable } from "node:stream";
 import type { NextRequest } from "next/server";
 import { requireMediaAccess } from "@/lib/access";
+import { requireDownload } from "@/lib/download-rules";
 import { DriveError, requireFile } from "@/lib/drive";
 import { respond } from "@/lib/http";
 import { noteDownload } from "@/lib/social";
@@ -12,8 +13,12 @@ export const GET = (req: NextRequest, ctx: RouteContext<"/api/playable/[id]/file
   respond(async () => {
     const { id } = await ctx.params;
     await requireMediaAccess(req, id);
-    const { id: checked, name } = await requireFile(id);
+    const original = await requireFile(id);
+    const { id: checked, name } = original;
     const small = req.nextUrl.searchParams.has("small");
+    const share = req.nextUrl.searchParams.has("share");
+    // The small copy exists only for sharing.
+    if (small || share) await requireDownload(req, original);
     const file = await open(playablePath(checked, small)).catch(() => {
       throw new DriveError(404, "not_found", "This copy does not exist yet.");
     });
@@ -32,7 +37,7 @@ export const GET = (req: NextRequest, ctx: RouteContext<"/api/playable/[id]/file
     }
     headers.set("X-File-Size", String(end - start + 1));
     if (start === 0) markWatched(checked, small);
-    if (req.nextUrl.searchParams.has("share")) await noteDownload(req, 1, name, size);
+    if (share) await noteDownload(req, 1, name, size);
     const stream = file.createReadStream({ start, end });
     req.signal.addEventListener("abort", () => stream.destroy(), { once: true });
     return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, { status: range ? 206 : 200, headers });

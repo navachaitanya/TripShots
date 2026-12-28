@@ -2,14 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Dialog, Switch } from "radix-ui";
-import { Activity, ChevronRight, CircleUser, Eye, Images, KeyRound, LayoutDashboard, Link2, LogOut, Menu, MonitorSmartphone, RefreshCw, Upload, Users, X } from "lucide-react";
+import { Dialog } from "radix-ui";
+import { Activity, ChevronRight, CircleUser, Download, Eye, Images, KeyRound, LayoutDashboard, Link2, LogOut, Menu, MonitorSmartphone, RefreshCw, Upload, Users, X } from "lucide-react";
 import { api, ApiError } from "@/lib/client";
 import type { AdminStats, AdminView, Session, LiveView, SignedIn, VisitorsView } from "@/lib/types";
 import { PersonalPasscodes, SharedLinks } from "./admin-access";
+import { Downloads } from "./admin-downloads";
 import { Live, LiveTiles } from "./admin-live";
 import { Accounts, SignedInNow, RightNow, Totals, UploadsByPerson, Visitors } from "./admin-people";
-import { field, messageOf, ROLE_NAMES, send, when } from "./admin-parts";
+import { field, messageOf, ROLE_NAMES, send, Toggle, when } from "./admin-parts";
 import { Loader, Logo } from "./brand";
 import { ScrollTop } from "./scroll-top";
 
@@ -19,6 +20,7 @@ const SECTIONS = [
   { id: "visitors", label: "Visitors", Icon: Eye },
   { id: "links", label: "Shared links", Icon: Link2 },
   { id: "uploads", label: "Uploads", Icon: Upload },
+  { id: "downloads", label: "Downloads", Icon: Download },
   { id: "users", label: "Users", Icon: Users },
   { id: "logins", label: "Logged in", Icon: MonitorSmartphone },
   { id: "passcode", label: "Passcode", Icon: KeyRound },
@@ -323,6 +325,14 @@ export function Admin() {
           </>
         )}
 
+        {section === "downloads" && (
+          <>
+            <p className="max-w-prose text-muted">When downloads are off, friends can still open and play everything, but the buttons to download and share files are gone. Admins can always download.</p>
+            <Downloads attempt={attempt} />
+            <p className="mt-3 max-w-prose text-sm text-muted">This cannot stop screenshots, and someone with technical knowledge can still save a video while it plays.</p>
+          </>
+        )}
+
         {section === "users" && (
           <>
             <p className="max-w-prose text-muted">People who sign in with Google. {view.google.enabled ? "Decide what each person may do." : "You can add them now. The roles apply once Google sign-in is on."}</p>
@@ -378,7 +388,6 @@ export function Admin() {
 }
 
 function Setting({ title, text, on, disabled = false, onChange, children }: { title: string; text: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => Promise<boolean>; children?: React.ReactNode }) {
-  const [busy, setBusy] = useState(false);
   const id = title.toLowerCase().replace(/\W/g, "-");
   return (
     <section className="px-5 py-5 sm:px-6" aria-labelledby={id}>
@@ -387,12 +396,7 @@ function Setting({ title, text, on, disabled = false, onChange, children }: { ti
           <h2 id={id} className="text-lg font-bold tracking-tight">{title}</h2>
           <p className="text-[15px] text-muted">{text}</p>
         </div>
-        <div className="flex shrink-0 items-center gap-2.5 pt-0.5">
-          <span className="text-sm font-semibold text-muted" aria-hidden>{on ? "On" : "Off"}</span>
-          <Switch.Root checked={on} disabled={disabled || busy} aria-labelledby={id} onCheckedChange={async (next) => { setBusy(true); await onChange(next); setBusy(false); }} className="relative h-8 w-14 rounded-full bg-[#8f917c] transition-colors after:absolute after:-inset-1.5 disabled:opacity-45 data-[state=checked]:bg-forest">
-            <Switch.Thumb className="block size-6 translate-x-1 rounded-full bg-white transition-transform data-[state=checked]:translate-x-7" />
-          </Switch.Root>
-        </div>
+        <Toggle on={on} disabled={disabled} labelledBy={id} onChange={onChange} />
       </div>
       {children && <div className="mt-4 grid gap-4">{children}</div>}
     </section>
