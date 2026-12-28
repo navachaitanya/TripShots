@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireMediaAccess } from "@/lib/access";
 import { fetchContent, requireFile, toDriveError } from "@/lib/drive";
 import { attachment, respond } from "@/lib/http";
+import { noteDownload } from "@/lib/social";
 
 /** Streams the original file. Supports ranges, which video seeking and iOS playback need. */
 export const GET = (req: NextRequest, ctx: RouteContext<"/api/media/[id]">) =>
@@ -12,6 +13,8 @@ export const GET = (req: NextRequest, ctx: RouteContext<"/api/media/[id]">) =>
     const download = req.nextUrl.searchParams.has("download");
     const res = await fetchContent(file.id, req.headers.get("range"), req.signal);
     if (!res.ok && res.status !== 416) throw await toDriveError(res);
+    // A continued download asks for the rest of the file, which is not another download.
+    if (download && res.ok && /^(bytes=0-)?$/.test(req.headers.get("range") ?? "")) await noteDownload(req, 1);
 
     const headers = new Headers({
       "Accept-Ranges": "bytes",

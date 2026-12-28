@@ -48,6 +48,12 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
   Drive without storing anything on the server. Files are stored unchanged inside.
 - Views and reactions (2026-12-28): one view and one reaction (like, heart, celebrate, smile, laugh, wow) per browser,
   in social.json. The admin page shows who is viewing or uploading now.
+- Who viewed and reacted (2026-12-28): a list per file, visible to everyone who can open the trips. Name = login name,
+  else upload folder, else name on the shared link, else device and browser.
+- Named links (2026-12-28): Share asks who it is for (optional) and adds ?via=<random id>. Admin > Shared links shows
+  views, reactions, downloads, uploads and created folders of the browsers that opened it. The page removes via from the address.
+- Personal passcodes (2026-12-28): made in Admin > Passcode, shown once, stored as an HMAC. They work when the passcode
+  switch is on, with or without a shared passcode.
 - Formats (2026-12-28): the original plays when the browser can; otherwise ffmpeg makes an H.264 MP4 copy on demand,
   one at a time, kept in /data/videos up to 5 GB. Photos use Drive's previews, so HEIC and RAW show everywhere.
 - Android's photo picker allows 100 files, replaces names with numbers and can remove the location. So on Android the

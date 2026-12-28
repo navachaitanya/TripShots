@@ -15,6 +15,7 @@ import { DownloadDialog, type DownloadRequest } from "./download-dialog";
 import { Gallery, type Layout } from "./gallery";
 import { Gate, restoreAddress } from "./gate";
 import { ShareButton } from "./share-button";
+import { PeopleDialog } from "./people-dialog";
 import { ProgressBar, totals, UploadPanel } from "./upload-panel";
 import { Viewer } from "./viewer";
 
@@ -37,6 +38,8 @@ export function TripShots() {
   const [counts, setCounts] = useState<Counts | null>(null);
   /** The folder this device uploads to, remembered for each trip. */
   const [mineId, setMineId] = useState<string | null>(null);
+  /** The named link that was opened, so the owner sees who came through it. */
+  const [link, setLink] = useState<string | null>(null);
   const uploads = useUploads();
 
   // The numbers are an extra: the page works without them, so a failure stays silent.
@@ -61,6 +64,13 @@ export function TripShots() {
       loadCounts();
       const [result] = await Promise.all([api<{ trips: Trip[] }>("folders"), loader]);
       const query = new URLSearchParams(location.search);
+      const via = query.get("via");
+      if (via) {
+        setLink(via);
+        // Copying the address must not pass this person's link on.
+        query.delete("via");
+        history.replaceState(null, "", query.size ? `?${query}` : location.pathname);
+      }
       const wanted = result.trips.find((t) => t.id === query.get("trip")) ?? result.trips[0];
       setTripId(wanted?.id ?? null);
       setPersonId(wanted?.people.find((p) => p.id === query.get("person"))?.id ?? null);
@@ -82,7 +92,7 @@ export function TripShots() {
 
   const left = uploads.filter((u) => u.status !== "failed" && !isFinished(u)).length;
   const myFolder = trips?.find((t) => t.id === tripId)?.people.find((p) => p.id === mineId)?.id ?? null;
-  useActivity(Boolean(trips && session?.role), view, myFolder, left);
+  useActivity(Boolean(trips && session?.role), view, myFolder, left, link);
 
   // Interrupted uploads go on as soon as the visitor may upload.
   const mayUpload = Boolean(trips) && (session?.role === "uploader" || session?.role === "admin");
@@ -375,6 +385,8 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
     return next;
   });
 
+  /** The file whose viewers and reactions are shown */
+  const [people, setPeople] = useState<Item | null>(null);
   const setSocial = useCallback((id: string, social: Social) => setItems((old) => old && old.map((i) => (i.id === id ? { ...i, social } : i))), []);
 
   const sentinel = useRef<HTMLDivElement>(null);
@@ -469,12 +481,13 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
         </div>
       </div>
       )}
-      <Gallery items={items} layout={layout} onOpen={(i) => setOpen({ id: items[i].id, play: false })} selected={selected} onToggle={toggle} />
+      <Gallery items={items} layout={layout} onOpen={(i) => setOpen({ id: items[i].id, play: false })} selected={selected} onToggle={toggle} onPeople={setPeople} />
       <DownloadDialog request={download} onClose={() => setDownload(null)} />
       <div ref={sentinel} />
       {loadingMore && next && <p role="status" className="py-8 text-center text-muted">Loading more</p>}
       {problem}
-      {open && index >= 0 && <Viewer items={items} index={index} autoPlay={open.play} onIndex={(i) => setOpen({ ...open, id: items[i].id })} onClose={() => setOpen(null)} onSocial={setSocial} />}
+      {open && index >= 0 && <Viewer items={items} index={index} autoPlay={open.play} onIndex={(i) => setOpen({ ...open, id: items[i].id })} onClose={() => setOpen(null)} onSocial={setSocial} onPeople={setPeople} />}
+      <PeopleDialog item={people} onClose={() => setPeople(null)} />
     </>
   );
 }

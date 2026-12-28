@@ -23,6 +23,9 @@ export type Reaction = (typeof REACTIONS)[number];
 /** `mine` is the reaction this browser gave. */
 export type Social = { views: number; reactions: Partial<Record<Reaction, number>>; mine: Reaction | null };
 
+/** Who opened a file and who reacted. `others` are visitors whose details are already deleted. */
+export type SocialPeople = { people: { name: string | null; device: string; reaction: Reaction | null; own: boolean }[]; others: number };
+
 export type PlayableState = { state: "waiting" | "working" | "ready" | "failed"; percent: number };
 
 export type VisitorsView = {
@@ -42,7 +45,29 @@ export type VisitorsView = {
     left: number;
     viewed: number;
     reacted: number;
+    uploaded: number;
+    downloaded: number;
+    /** Names on the shared links this browser opened */
+    links: string[];
   }[];
+  links: SharedLink[];
+};
+
+/** A link made for one person or group, with everything done by the browsers that opened it. */
+export type SharedLink = {
+  id: string;
+  name: string;
+  /** null when the maker has no name */
+  by: string | null;
+  own: boolean;
+  at: string;
+  browsers: number;
+  lastSeenAt: string | null;
+  viewed: number;
+  reacted: number;
+  uploaded: number;
+  downloaded: number;
+  folders: string[];
 };
 
 export type Role = "viewer" | "uploader" | "admin";
@@ -73,6 +98,8 @@ export type AdminView = {
   captcha: { enabled: boolean; ready: boolean };
   google: { enabled: boolean; ready: boolean; newAccounts: NewAccountRole; redirectUri: string | null };
   members: { email: string; name: string; role: MemberRole; lastSignIn: string | null }[];
+  /** People with their own passcode */
+  people: { id: string; name: string; role: PasscodeRole; createdAt: string; lastSignIn: string | null }[];
 };
 
 export type Count = { photos: number; videos: number };

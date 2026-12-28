@@ -4,7 +4,7 @@ import { Eye } from "lucide-react";
 import { api } from "@/lib/client";
 import { REACTIONS, type Item, type Reaction, type Social } from "@/lib/types";
 
-const LOOK: Record<Reaction, { emoji: string; name: string }> = {
+export const LOOK: Record<Reaction, { emoji: string; name: string }> = {
   like: { emoji: "👍", name: "Like" },
   heart: { emoji: "❤️", name: "Heart" },
   celebrate: { emoji: "🎉", name: "Celebrate" },
@@ -24,20 +24,23 @@ export const socialText = (item: Item) => {
   return `${plural(social.views, "view")}, ${plural(total(social), "reaction")}`;
 };
 
-/** Views and the most used reactions, for under a photo. */
-export function SocialLine({ item }: { item: Item }) {
+/** Views and the most used reactions, for under a photo. Opens the list of who it was. */
+export function SocialLine({ item, onPeople }: { item: Item; onPeople: ((item: Item) => void) | null }) {
   const social = item.social ?? NO_SOCIAL;
   const count = total(social);
   const top = REACTIONS.filter((r) => social.reactions[r]).sort((a, b) => social.reactions[b]! - social.reactions[a]!).slice(0, 3);
-  return (
-    <span className="flex items-center gap-3 text-sm tabular-nums text-muted">
+  const line = (
+    <>
       <span className="flex items-center gap-1"><Eye size={15} aria-hidden /> {social.views.toLocaleString()}</span>
       {count > 0 && <span className="flex items-center gap-1"><span aria-hidden>{top.map((r) => LOOK[r].emoji).join("")}</span> {count.toLocaleString()}</span>}
-    </span>
+    </>
   );
+  const look = "flex min-h-9 items-center gap-3 px-0.5 text-sm tabular-nums text-muted";
+  if (!onPeople || (!social.views && !count)) return <span className={look}>{line}</span>;
+  return <button type="button" onClick={() => onPeople(item)} aria-label={`${socialText(item)} on ${item.name}. See who`} className={`${look} rounded-sm hover:text-forest`}>{line}</button>;
 }
 
-export function ReactionBar({ item, onSocial }: { item: Item; onSocial: (id: string, social: Social) => void }) {
+export function ReactionBar({ item, onSocial, onPeople }: { item: Item; onSocial: (id: string, social: Social) => void; onPeople: () => void }) {
   const social = item.social ?? NO_SOCIAL;
 
   async function react(kind: Reaction) {
@@ -56,7 +59,7 @@ export function ReactionBar({ item, onSocial }: { item: Item; onSocial: (id: str
 
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-1 text-night-text">
-      <span className="mr-2 flex items-center gap-1.5 text-sm tabular-nums text-[#a9b5ab]"><Eye size={17} aria-hidden /> {social.views.toLocaleString()}<span className="sr-only"> {social.views === 1 ? "view" : "views"}</span></span>
+      <button type="button" onClick={onPeople} aria-label={`${socialText(item)}. See who`} className="mr-2 flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm tabular-nums text-[#c3cdc4] underline underline-offset-4 hover:bg-night-soft"><Eye size={17} aria-hidden /> {socialText(item)}</button>
       <div role="group" aria-label="Reactions" className="flex">
         {REACTIONS.map((kind) => {
           const n = social.reactions[kind] ?? 0;

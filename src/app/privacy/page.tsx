@@ -33,7 +33,7 @@ const sections = (open: boolean): { title: string; text: string[] }[] => [
   {
     title: "Signing in",
     text: [
-      "If a passcode is used, your browser keeps a cookie so you do not have to enter it again. If you sign in with Google, TripShots receives your name and email address and keeps them, with the time you last signed in, so the owner can decide who gets in. It gets no access to your Google Drive, photos or other data.",
+      "A passcode can be shared by the group or belong to you. The owner gives a personal passcode your name. If a passcode is used, your browser keeps a cookie so you do not have to enter it again. If you sign in with Google, TripShots receives your name and email address and keeps them, with the time you last signed in, so the owner can decide who gets in. It gets no access to your Google Drive, photos or other data.",
       "When you sign in, TripShots also keeps when you signed in, when you were last active, the kind of device and browser, and the folder you upload to. The owner can see this and sign a device out. It is deleted after 180 days without activity.",
       "A security check by Cloudflare Turnstile may run on the passcode page. Cloudflare then receives technical details about your browser to tell people from automated programs.",
     ],
@@ -41,7 +41,9 @@ const sections = (open: boolean): { title: string; text: string[] }[] => [
   {
     title: "Views and reactions",
     text: [
-      "A cookie with a random number lets TripShots count each browser once. It keeps which photos and videos that browser opened, your reactions, the kind of device, the folder you upload to, and when you visited. Everyone sees the number of views and reactions. Only the owner sees who is visiting or uploading.",
+      "A cookie with a random number lets TripShots count each browser once. It keeps which photos and videos that browser opened, your reactions, the kind of device, the folder you upload to, how much you uploaded and downloaded, and when you visited.",
+      "Everyone who can open the trips can see who viewed a photo or video and who reacted. They see your name if it is known, and the kind of device. The name comes from your login, your upload folder or a link that was made for you.",
+      "A link can be made for a named person. The owner then sees when it was opened, and how many files were viewed, downloaded and uploaded and which folders were created in the browsers that opened it. Only the owner sees who is visiting or uploading now.",
       "Visits are deleted 180 days after the last one. The numbers under the photos stay.",
     ],
   },

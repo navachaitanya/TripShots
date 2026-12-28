@@ -69,8 +69,8 @@ export function Gate({ session, onEnter }: { session: Session; onEnter: () => vo
         </>
       ) : (
         <>
-          <h1 className="mt-10 text-3xl font-bold tracking-tight">{session.passcode ? "Enter the trip passcode" : "Sign in to see the trips"}</h1>
-          <p className="mt-2 text-muted">{session.passcode ? "It is the one shared with your group. This device will remember it." : "Use the Google account you told the owner about."}</p>
+          <h1 className="mt-10 text-3xl font-bold tracking-tight">{session.passcode ? "Enter your passcode" : "Sign in to see the trips"}</h1>
+          <p className="mt-2 text-muted">{session.passcode ? "Use your own passcode or the one shared with your group. This device will remember it." : "Use the Google account you told the owner about."}</p>
           {error && !session.passcode && <p role="alert" className="mt-4 font-semibold text-clay">{error}</p>}
         </>
       )}

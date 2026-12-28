@@ -3,6 +3,7 @@ import { requireRole, requireSameSite } from "@/lib/access";
 import { createPerson, DriveError, listTrips } from "@/lib/drive";
 import { json, respond } from "@/lib/http";
 import { cleanFolderName } from "@/lib/names";
+import { noteFolderCreated } from "@/lib/social";
 
 export const GET = (req: NextRequest) =>
   respond(async () => {
@@ -18,5 +19,9 @@ export const POST = (req: NextRequest) =>
     const body = await req.json().catch(() => null);
     const name = cleanFolderName(body?.name);
     if (!name) throw new DriveError(400, "bad_request", "Enter your name first.");
-    return json({ folder: await createPerson(String(body?.tripId ?? ""), name) });
+    const tripId = String(body?.tripId ?? "");
+    const existed = (await listTrips()).find((t) => t.id === tripId)?.people.map((p) => p.id) ?? [];
+    const folder = await createPerson(tripId, name);
+    if (!existed.includes(folder.id)) await noteFolderCreated(req, folder.name);
+    return json({ folder });
   });

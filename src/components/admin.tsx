@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Dialog, Switch } from "radix-ui";
-import { ChevronRight, CircleUser, Eye, Images, KeyRound, LayoutDashboard, LogOut, Menu, MonitorSmartphone, RefreshCw, Upload, Users, X } from "lucide-react";
+import { ChevronRight, CircleUser, Eye, Images, KeyRound, LayoutDashboard, Link2, LogOut, Menu, MonitorSmartphone, RefreshCw, Upload, Users, X } from "lucide-react";
 import { api, ApiError } from "@/lib/client";
 import type { AdminStats, AdminView, Session, SignedIn, VisitorsView } from "@/lib/types";
+import { PersonalPasscodes, SharedLinks } from "./admin-access";
 import { Accounts, SignedInNow, RightNow, Totals, UploadsByPerson, Visitors } from "./admin-people";
 import { field, messageOf, ROLE_NAMES, send, when } from "./admin-parts";
 import { Loader, Logo } from "./brand";
@@ -13,6 +14,7 @@ import { Loader, Logo } from "./brand";
 const SECTIONS = [
   { id: "overview", label: "Overview", Icon: LayoutDashboard },
   { id: "visitors", label: "Visitors", Icon: Eye },
+  { id: "links", label: "Shared links", Icon: Link2 },
   { id: "uploads", label: "Uploads", Icon: Upload },
   { id: "users", label: "Users", Icon: Users },
   { id: "logins", label: "Logged in", Icon: MonitorSmartphone },
@@ -179,7 +181,7 @@ export function Admin() {
 
   const switches: { to: Section; label: string; on: boolean }[] = [
     { to: "uploads", label: "Uploads", on: view.uploads },
-    { to: "passcode", label: "Shared passcode", on: view.passcode.enabled },
+    { to: "passcode", label: "Passcode", on: view.passcode.enabled },
     { to: "passcode", label: "Security check", on: view.captcha.enabled },
     { to: "google", label: "Google sign-in", on: view.google.enabled },
   ];
@@ -235,7 +237,7 @@ export function Admin() {
             <p className={`mt-1 ${isOpen ? "text-ochre" : "text-muted"}`}>
               {isOpen
                 ? `Anyone with the link can see everything${view.uploads ? " and upload" : ""}.`
-                : `Visitors need ${[view.passcode.enabled && "the passcode", view.google.enabled && "an approved Google account"].filter(Boolean).join(" or ")}.`}
+                : `Visitors need ${[view.passcode.enabled && "a passcode", view.google.enabled && "an approved Google account"].filter(Boolean).join(" or ")}.`}
             </p>
             <ul className={`mt-4 ${card}`}>
               {switches.map(({ to, label, on }) => (
@@ -256,7 +258,14 @@ export function Admin() {
             <RightNow visitors={visitors} />
             <h2 className="text-xl font-bold tracking-tight">Everyone who has visited</h2>
             <Visitors visitors={visitors} />
-            <p className="mt-2 max-w-prose text-sm text-muted">One row is one browser, so a friend with a phone and a laptop appears twice. The name is the folder they upload to. This updates by itself.</p>
+            <p className="mt-2 max-w-prose text-sm text-muted">One row is one browser, so a friend with a phone and a laptop appears twice. The name comes from their login, the folder they upload to, or the link you shared with them. This updates by itself.</p>
+          </>
+        )}
+
+        {section === "links" && visitors && (
+          <>
+            <p className="max-w-prose text-muted">Links that were shared with a name. The numbers cover everything done in the browsers that opened the link. If a friend passes the link on, that counts here too.</p>
+            <SharedLinks links={visitors.links} onRemove={(id) => attempt(async () => setVisitors(await send<VisitorsView>("admin/links", "DELETE", { id })))} />
           </>
         )}
 
@@ -290,20 +299,23 @@ export function Admin() {
                 : "Every device that is logged in, latest activity first."}
             </p>
             <SignedInNow sessions={sessions} superadmin={superadmin} onEnd={(id) => attempt(async () => setSessions((await send<{ sessions: SignedIn[] }>("admin/sessions", "DELETE", { id })).sessions))} />
-            {view.passcode.enabled && <p className="mt-2 max-w-prose text-sm text-muted">Everyone shares one passcode, so passcode visitors are named after the folder they upload to. To keep someone out after signing them out, change the passcode.</p>}
+            {view.passcode.enabled && <p className="mt-2 max-w-prose text-sm text-muted">People with a personal passcode show by name. Others are named after the folder they upload to. To keep someone out after signing them out, change or remove their passcode.</p>}
           </>
         )}
 
         {section === "passcode" && (
+          <>
           <div className={card}>
-            <Setting title="Shared passcode" text="Everyone enters the same passcode once on each device." on={view.passcode.enabled} disabled={!view.passcode.isSet} onChange={(on) => patch({ passcode: on })}>
+            <Setting title="Ask for a passcode" text="People enter their own passcode, or the shared one, once on each device." on={view.passcode.enabled} disabled={!view.passcode.enabled && !view.passcode.isSet && !view.people.length} onChange={(on) => patch({ passcode: on })}>
               <PasscodeForm isSet={view.passcode.isSet} save={(newPasscode) => patch({ newPasscode })} />
-              <Choice id="passcode-role" label="People with the passcode" value={view.passcode.role} options={{ uploader: ROLE_NAMES.uploader, viewer: ROLE_NAMES.viewer }} onChange={(role) => patch({ passcodeRole: role })} />
+              <Choice id="passcode-role" label="People with the shared passcode" value={view.passcode.role} options={{ uploader: ROLE_NAMES.uploader, viewer: ROLE_NAMES.viewer }} onChange={(role) => patch({ passcodeRole: role })} />
             </Setting>
             <Setting title="Security check" text="Cloudflare Turnstile keeps automated programs from guessing the passcode." on={view.captcha.enabled} disabled={!view.captcha.ready && !view.captcha.enabled} onChange={(on) => patch({ captcha: on })}>
               {!view.captcha.ready && <Missing keys="TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY" />}
             </Setting>
           </div>
+          <PersonalPasscodes people={view.people} change={change} />
+          </>
         )}
 
         {section === "google" && (
@@ -360,18 +372,19 @@ function Choice<T extends string>({ id, label, value, options, onChange }: { id:
   );
 }
 
-function PasscodeForm({ isSet, save }: { isSet: boolean; save: (passcode: string) => Promise<boolean> }) {
+function PasscodeForm({ isSet, save }: { isSet: boolean; save: (passcode: string | null) => Promise<boolean> }) {
   const [value, setValue] = useState("");
   const [saved, setSaved] = useState(false);
   return (
     <form onSubmit={async (e) => { e.preventDefault(); if (await save(value)) { setValue(""); setSaved(true); } }}>
-      <label htmlFor="new-passcode" className="mb-1.5 block font-medium">{isSet ? "Change the passcode" : "Set a passcode"}</label>
+      <label htmlFor="new-passcode" className="mb-1.5 block font-medium">{isSet ? "Change the shared passcode" : "Set a shared passcode"}</label>
       <div className="flex flex-wrap gap-2">
         <input id="new-passcode" value={value} onChange={(e) => { setValue(e.target.value); setSaved(false); }} minLength={8} maxLength={200} required autoComplete="off" autoCapitalize="none" className={`${field} min-w-0 flex-1 sm:max-w-80`} aria-describedby="passcode-help" />
         <button type="submit" className="btn border border-line hover:bg-moss">Save</button>
+        {isSet && <button type="button" onClick={() => { setSaved(false); save(null); }} className="btn px-3 text-clay hover:bg-moss">Remove</button>}
       </div>
       <p id="passcode-help" role={saved ? "status" : undefined} className="mt-1.5 text-sm text-muted">
-        {saved ? "Saved. Write it down, because it cannot be shown again." : isSet ? "Everyone has to enter the new one." : "At least 8 characters, for example three words. Then turn the switch on."}
+        {saved ? "Saved. Write it down, because it cannot be shown again." : isSet ? "Everyone who uses it has to enter the new one. Remove it to let in only people with a personal passcode." : "Optional when everyone has a personal passcode. At least 8 characters, for example three words."}
       </p>
     </form>
   );

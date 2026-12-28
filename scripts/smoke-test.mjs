@@ -216,6 +216,36 @@ await activity(other2, { view: "gallery", left: 0 });
   converted = item;
 }
 
+// ---- Who it was, and named links ----
+
+const [sharer, ravi] = [visitor("10.0.0.31"), visitor("10.0.0.32")];
+const linkId = randomBytes(9).toString("base64url");
+const share = (who, body) => who("links", { method: "POST", body });
+{
+  check("a named link needs a visitor cookie", (await share(visitor(), { id: linkId, name: "Ravi" })).status === 400);
+  for (const who of [sharer, ravi]) await who("session");
+  check("a link can be made for a person", (await share(sharer, { id: linkId, name: `Ravi ${run}` })).status === 200);
+  check("a link cannot be taken over or be odd", (await share(ravi, { id: linkId, name: "Me" })).status === 409 && (await share(sharer, { id: "<b>", name: "X" })).status === 400 && (await share(sharer, { id: linkId, name: " " })).status === 400);
+  await activity(sharer, { view: "gallery", link: linkId });
+  await activity(ravi, { view: "gallery", link: linkId });
+  await activity(ravi, { view: "gallery", link: "unknown-link" });
+  await social(ravi, { view: true });
+  await social(ravi, { reaction: "wow" });
+  const get = async (path, range) => (await ravi(path, { headers: range && { range } })).status;
+  await get(`media/${sample.id}?download`);
+  await get(`media/${sample.id}?download`, "bytes=100-");
+  await get(`media/${sample.id}`);
+  const zip = (await ravi("downloads", { method: "POST", body: { folderId: mine.id } })).body;
+  await get(`downloads/${zip.id}?part=1`);
+  await ravi("folders", { method: "POST", body: { tripId: "folder-2", name: `Made ${run}` } });
+  await ravi("folders", { method: "POST", body: { tripId: "folder-1", name: person } });
+  const who = (await ravi(`social/${sample.id}`)).body;
+  const me = who.people.find((p) => p.own);
+  check("the list shows who viewed and reacted", who.others === 0 && me?.name === `Ravi ${run}` && me.reaction === "wow" && who.people.some((p) => p.name === person) && who.people.length === 3, who);
+  check("the list holds no ids", JSON.stringify(Object.keys(me).sort()) === '["device","name","own","reaction"]', me);
+  check("the list is only for files in the trips", (await ravi("social/private-file")).status === 404);
+}
+
 const owner = visitor("10.0.0.9");
 check("the admin page needs a sign-in", (await owner("admin")).status === 403);
 check("a wrong admin password is refused", (await owner("admin/session", { method: "POST", body: { username: "superadmin", password: "wrong" } })).status === 403);
@@ -232,6 +262,14 @@ check("files are counted once each", stats.total.photos >= 76 && stats.people.so
 const visitors = (await owner("admin/visitors")).body;
 const busy = visitors.visitors.find((v) => v.name === person);
 check("the admin sees who is viewing and uploading", busy?.doing === "uploading" && busy.left === 7 && visitors.uploading >= 1 && visitors.viewing >= 1, visitors);
+{
+  const inFolderNow = (await request(`items?folder=${mine.id}`)).body.items.length;
+  const link = visitors.links.find((l) => l.id === linkId);
+  check("the admin sees what was done through a link", link?.browsers === 1 && link.viewed === 1 && link.reacted === 1 && link.downloaded === 1 + inFolderNow && link.uploaded === 0 && link.folders.join() === `Made ${run}`, [link, inFolderNow]);
+  check("only admins can remove links", (await ravi("admin/links", { method: "DELETE", body: { id: linkId } })).status === 403);
+  await owner("admin/links", { method: "DELETE", body: { id: linkId } });
+  check("a removed link takes its name away", (await ravi(`social/${sample.id}`)).body.people.find((p) => p.own).name === null);
+}
 const signedIn = async () => (await owner("admin/sessions")).body.sessions;
 check("the superadmin is listed as logged in", (await signedIn()).some((s) => s.own && s.kind === "owner"));
 const set = async (body) => {
@@ -249,7 +287,7 @@ try {
   const blocked = await statuses(guest);
   check("without the passcode every route is closed", blocked.every((status) => status === 401), blocked);
   check("without the passcode ZIP files are closed too", (await guest(`downloads/${shownPlan}`)).status === 401 && (await guest("downloads", { method: "POST", body: { folderId: mine.id } })).status === 401);
-  const closed = await Promise.all([guest(`social/${sample.id}`, { method: "POST", body: { view: true } }), guest("activity", { method: "POST", body: {} }), guest(`playable/${converted.id}`, { method: "POST" }), guest(`playable/${converted.id}/file`), guest("admin/visitors")]);
+  const closed = await Promise.all([guest(`social/${sample.id}`, { method: "POST", body: { view: true } }), guest("activity", { method: "POST", body: {} }), guest(`playable/${converted.id}`, { method: "POST" }), guest(`playable/${converted.id}/file`), guest("admin/visitors"), guest(`social/${sample.id}`), share(guest, { id: linkId, name: "X" }), guest("admin/people", { method: "POST", body: { name: "X", role: "viewer" } }), guest("admin/links", { method: "DELETE", body: {} })]);
   check("without the passcode views, activity and copies are closed too", closed.every((r) => r.status === 401), closed.map((r) => r.status));
   check("a ticket opens one file for a TV", (await guest(`media/${sample.id}?t=${sample.ticket}`)).status === 200);
   const other = (await owner(`items?folder=${mine.id}`)).body.items.find((i) => i.id !== sample.id);
@@ -276,6 +314,32 @@ try {
   check("closing uploads stops everyone but admins", (await statuses(guest))[6] === 403 && (await statuses(owner))[6] === 200);
   await set({ uploads: true, newPasscode: "three other hills" });
   check("a new passcode signs everyone out", (await guest("folders")).status === 401);
+
+  // Personal passcodes
+  const people = (method, body) => owner("admin/people", { method, body });
+  const meera = visitor("10.0.0.41");
+  const enter = (who, passcode) => who("session/passcode", { method: "POST", body: { passcode } });
+  const madeFor = await people("POST", { name: `Meera ${run}`, role: "viewer" });
+  const personId = madeFor.body.people?.find((p) => p.name === `Meera ${run}`)?.id;
+  check("a personal passcode is made and only shown once", /^[a-z2-9]{4}-[a-z2-9]{4}$/.test(madeFor.body.code) && !/hash|code/.test(JSON.stringify((await owner("admin")).body.people)), madeFor.body);
+  check("a name has one personal passcode", (await people("POST", { name: `MEERA ${run}`, role: "viewer" })).status === 400);
+  await set({ newPasscode: null });
+  check("without a shared passcode it does not work any more", (await enter(visitor("10.0.0.42"), "three other hills")).status === 403);
+  check("the personal passcode works, also in capitals and without the dash", (await enter(meera, madeFor.body.code.toUpperCase().replace("-", " "))).status === 200);
+  const known = (await meera("session")).body;
+  check("the person is known by name and has the right role", known.name === `Meera ${run}` && known.role === "viewer" && (await signedIn()).some((s) => s.name === `Meera ${run}`), known);
+  await activity(meera, { view: "gallery" });
+  await social(meera, { reaction: "like" });
+  check("their reactions carry the name", (await meera(`social/${sample.id}`)).body.people.some((p) => p.own && p.name === `Meera ${run}` && p.reaction === "like"));
+  check("people cannot manage passcodes", (await meera("admin/people", { method: "POST", body: { name: "X", role: "uploader" } })).status === 403);
+  await people("PATCH", { id: personId, role: "uploader" });
+  check("a changed role applies at once", (await meera("session")).body.role === "uploader");
+  const renewed = (await people("PATCH", { id: personId, renew: true })).body.code;
+  check("a new personal passcode ends the old one", (await meera("folders")).status === 401 && (await enter(meera, madeFor.body.code)).status === 403 && (await enter(meera, renewed)).status === 200);
+  await people("DELETE", { id: personId });
+  check("a removed person is locked out", (await meera("folders")).status === 401 && (await enter(meera, renewed)).status === 403);
+  check("a closed site stays closed without any passcode", (await request("folders")).status === 401);
+  await set({ newPasscode: "three other hills" });
 
   await set({ passcode: false, google: true, newAccounts: "pending" });
   const googleSignIn = async (visit, account) => {

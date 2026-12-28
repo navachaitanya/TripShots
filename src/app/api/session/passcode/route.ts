@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { countTry, requireSameSite, signIn } from "@/lib/access";
 import { DriveError } from "@/lib/drive";
 import { json, respond } from "@/lib/http";
-import { captchaActive, matchesPasscode, readSettings } from "@/lib/settings";
+import { captchaActive, changeSettings, matchesPasscode, personWithCode, readSettings } from "@/lib/settings";
 
 async function passesCaptcha(answer: unknown): Promise<boolean> {
   if (typeof answer !== "string" || !answer || answer.length > 2048) return false;
@@ -27,9 +27,16 @@ export const POST = (req: NextRequest) =>
     if (captchaActive(settings) && !(await passesCaptcha(body?.captcha))) {
       throw new DriveError(400, "captcha", "The security check did not finish. Try again.");
     }
-    if (!(await matchesPasscode(passcode, settings.passcode.hash))) throw new DriveError(403, "wrong", "That is not the right passcode.");
+    const person = personWithCode(settings, passcode);
+    if (!person && !(await matchesPasscode(passcode, settings.passcode.hash))) throw new DriveError(403, "wrong", "That is not the right passcode.");
     wasRight();
     const res = json({ ok: true });
-    res.headers.append("Set-Cookie", await signIn(req, "guest", { version: settings.passcode.version }));
+    if (person) {
+      await changeSettings((draft) => {
+        const found = draft.people.find((p) => p.id === person.id);
+        if (found) found.lastSignIn = new Date().toISOString();
+      });
+    }
+    res.headers.append("Set-Cookie", await signIn(req, "guest", person ? { version: person.hash, name: person.name, personId: person.id } : { version: settings.passcode.version }));
     return res;
   });

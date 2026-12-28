@@ -14,13 +14,14 @@ const VIEW_MS = 1000;
 const counted = new Set<string>();
 const iconButton = "grid size-11 shrink-0 place-items-center rounded-md hover:bg-night-soft disabled:opacity-30";
 
-export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial }: {
+export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial, onPeople }: {
   items: Item[];
   index: number;
   autoPlay: boolean;
   onIndex: (index: number) => void;
   onClose: () => void;
   onSocial: (id: string, social: Social) => void;
+  onPeople: (item: Item) => void;
 }) {
   const item = items[index];
   const [playing, setPlaying] = useState(autoPlay);
@@ -121,7 +122,7 @@ export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial }: {
             <button type="button" className={`${iconButton} absolute right-2 top-1/2 -mt-6 hidden bg-night/70 md:grid`} disabled={!hasNext} onClick={() => go(1)} aria-label="Next"><ChevronRight size={26} /></button>
           </div>
 
-          <div className="px-2 pt-2"><ReactionBar item={item} onSocial={onSocial} /></div>
+          <div className="px-2 pt-2"><ReactionBar item={item} onSocial={onSocial} onPeople={() => { setPlaying(false); onPeople(item); }} /></div>
           <div className="px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-1 text-center text-sm text-[#a9b5ab]" aria-live="polite">
             {notice ?? (cast.device ? `Showing on ${cast.device}` : <span className="block truncate">{item.name} · {formatSize(item.size)}</span>)}
           </div>

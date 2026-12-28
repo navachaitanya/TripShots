@@ -4,7 +4,7 @@ import { requireRole, requireSameSite } from "@/lib/access";
 import { DriveError } from "@/lib/drive";
 import { redirectUri } from "@/lib/google-sign-in";
 import { json, respond } from "@/lib/http";
-import { changeSettings, hashPasscode, readSettings, ready, type Settings } from "@/lib/settings";
+import { changeSettings, hashPasscode, peopleView, readSettings, ready, type Settings } from "@/lib/settings";
 import type { AdminView } from "@/lib/types";
 
 const view = (s: Settings): AdminView => ({
@@ -13,6 +13,7 @@ const view = (s: Settings): AdminView => ({
   captcha: { enabled: s.captcha.enabled, ready: ready.captcha() },
   google: { enabled: s.google.enabled, ready: ready.google(), newAccounts: s.google.newAccounts, redirectUri: process.env.SITE_URL ? redirectUri() : null },
   members: s.members,
+  people: peopleView(s),
 });
 
 export const GET = (req: NextRequest) =>
@@ -36,7 +37,10 @@ export const PATCH = (req: NextRequest) =>
 
     const saved = await changeSettings(async (draft) => {
       if ("uploads" in body) draft.uploads = flag(body.uploads);
-      if ("newPasscode" in body) {
+      if (body.newPasscode === null) {
+        draft.passcode.hash = null;
+        draft.passcode.version = randomBytes(8).toString("hex");
+      } else if ("newPasscode" in body) {
         const passcode = String(body.newPasscode).trim();
         if (passcode.length < 8 || passcode.length > 200) throw bad("Use at least 8 characters, for example three words.");
         draft.passcode.hash = await hashPasscode(passcode);
@@ -47,7 +51,7 @@ export const PATCH = (req: NextRequest) =>
         draft.passcode.role = body.passcodeRole;
       }
       if ("passcode" in body) {
-        if (flag(body.passcode) && !draft.passcode.hash) throw bad("Set a passcode first.");
+        if (flag(body.passcode) && !draft.passcode.hash && !draft.people.length) throw bad("Set a passcode first.");
         draft.passcode.enabled = body.passcode;
       }
       if ("captcha" in body) {

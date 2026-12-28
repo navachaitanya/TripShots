@@ -12,6 +12,12 @@ export const POST = (req: NextRequest) =>
     const body = await req.json().catch(() => null);
     const folder = body?.folderId ? await requirePlace(String(body.folderId)).catch(() => null) : null;
     const left = Math.min(100_000, Math.max(0, Math.trunc(Number(body?.left)) || 0));
-    await reportActivity(req, folder?.person?.name ?? session.name, body?.view === "upload" ? "upload" : "gallery", left);
+    await reportActivity(req, {
+      account: session.name,
+      folder: folder?.person?.name ?? null,
+      link: typeof body?.link === "string" ? body.link : null,
+      view: body?.view === "upload" ? "upload" : "gallery",
+      left,
+    });
     return json({ ok: true });
   });

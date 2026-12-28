@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireRole } from "@/lib/access";
 import { openPart } from "@/lib/downloads";
 import { attachment, respond } from "@/lib/http";
+import { noteDownload } from "@/lib/social";
 import { zip, zipSize } from "@/lib/zip";
 
 /** Sends one ZIP file while it is being read from Drive. Nothing is stored on the server. */
@@ -10,6 +11,7 @@ export const GET = (req: NextRequest, ctx: RouteContext<"/api/downloads/[id]">) 
     await requireRole(req, "viewer");
     const { id } = await ctx.params;
     const { name, entries } = openPart(id, Number(req.nextUrl.searchParams.get("part") ?? 1));
+    await noteDownload(req, entries.length);
     const stop = new AbortController();
     const pieces = zip(entries, AbortSignal.any([req.signal, stop.signal]));
     // Reads only as fast as the visitor downloads, so memory use stays small.

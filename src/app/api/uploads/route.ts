@@ -5,6 +5,7 @@ import { createUploadSession, DriveError, placeUpload, putChunk, requirePlace } 
 import { json, respond } from "@/lib/http";
 import { mediaType } from "@/lib/media-types";
 import { seal, unseal } from "@/lib/seal";
+import { noteUpload } from "@/lib/social";
 
 type Ticket = { uri: string; size: number };
 const WEEK = 7 * 86_400;
@@ -67,12 +68,16 @@ export const PUT = (req: NextRequest) =>
     const chunk = await req.arrayBuffer();
     if (chunk.byteLength !== declared) throw new DriveError(502, "drive_unavailable", "The connection dropped.");
     if (!Number.isSafeInteger(start) || start < 0 || start + chunk.byteLength > size) throw bad("Invalid chunk.");
-    return json(await putChunk(uri, `bytes ${start}-${start + chunk.byteLength - 1}/${size}`, chunk));
+    const state = await putChunk(uri, `bytes ${start}-${start + chunk.byteLength - 1}/${size}`, chunk);
+    if (state.done) await noteUpload(req, state.item.id);
+    return json(state);
   });
 
 /** Says how much of the file Drive already has, so an interrupted upload can continue. */
 export const GET = (req: NextRequest) =>
   respond(async () => {
     const { uri, size } = await openTicket(req);
-    return json(await putChunk(uri, `bytes */${size}`, null));
+    const state = await putChunk(uri, `bytes */${size}`, null);
+    if (state.done) await noteUpload(req, state.item.id);
+    return json(state);
   });

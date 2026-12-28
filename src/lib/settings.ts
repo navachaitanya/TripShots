@@ -1,12 +1,15 @@
 import "server-only";
-import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { DriveError } from "./drive";
 import { DATA_DIR, writeData } from "./store";
-import type { MemberRole, NewAccountRole, PasscodeRole } from "./types";
+import type { AdminView, MemberRole, NewAccountRole, PasscodeRole } from "./types";
 
 export type Member = { email: string; name: string; role: MemberRole; lastSignIn: string | null };
+
+/** Someone with a passcode of their own. A new passcode changes the hash, which ends the old logins. */
+export type PasscodePerson = { id: string; name: string; role: PasscodeRole; hash: string; createdAt: string; lastSignIn: string | null };
 
 export type Settings = {
   /** When false, only admins can upload. */
@@ -16,6 +19,7 @@ export type Settings = {
   captcha: { enabled: boolean };
   google: { enabled: boolean; newAccounts: NewAccountRole };
   members: Member[];
+  people: PasscodePerson[];
 };
 
 // Everything starts switched off, so the site is open until the owner decides otherwise.
@@ -25,6 +29,7 @@ const DEFAULTS: Settings = {
   captcha: { enabled: false },
   google: { enabled: false, newAccounts: "pending" },
   members: [],
+  people: [],
 };
 
 const FILE = join(DATA_DIR, "settings.json");
@@ -82,6 +87,17 @@ export async function matchesPasscode(passcode: string, hash: string | null): Pr
   const [salt, key] = hash.split(".").map((part) => Buffer.from(part, "base64url"));
   return timingSafeEqual(await derive(passcode, salt), key);
 }
+
+// Personal passcodes are made here at random, so a keyed hash protects them and finds the person at once.
+const LETTERS = "abcdefghjkmnpqrstuvwxyz23456789";
+export const newCode = () => Array.from({ length: 9 }, (_, i) => (i === 4 ? "-" : LETTERS[randomInt(LETTERS.length)])).join("");
+export const codeHash = (code: string) =>
+  createHmac("sha256", process.env.APP_SECRET ?? "").update(`passcode:${code.toLowerCase().replace(/[^a-z0-9]/g, "")}`).digest("base64url");
+export const personWithCode = (settings: Settings, code: string) => {
+  const hash = codeHash(code);
+  return settings.people.find((p) => p.hash === hash) ?? null;
+};
+export const peopleView = (settings: Settings): AdminView["people"] => settings.people.map(({ hash: _, ...person }) => person);
 
 /** Which optional features have their keys in the environment. */
 export const ready = {

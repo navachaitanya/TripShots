@@ -27,11 +27,11 @@ const idFrom = (req: NextRequest, kind: Kind) => unseal<{ id: string }>(kind, re
 export const currentIds = (req: NextRequest) => KINDS.map((kind) => idFrom(req, kind)).filter((id) => id !== null);
 
 /** Records the sign-in and returns its cookie. */
-export async function signIn(req: NextRequest, kind: Kind, who: { version?: string; email?: string; name?: string }): Promise<string> {
+export async function signIn(req: NextRequest, kind: Kind, who: { version?: string; email?: string; name?: string; personId?: string }): Promise<string> {
   const { name, seconds } = COOKIES[kind];
   const old = idFrom(req, kind);
   if (old) await endSession(old).catch(() => {});
-  const id = await startSession({ kind, version: who.version ?? "", email: who.email ?? null, name: who.name ?? null, device: deviceName(req.headers.get("user-agent")) }, seconds);
+  const id = await startSession({ kind, version: who.version ?? "", email: who.email ?? null, name: who.name ?? null, personId: who.personId ?? null, device: deviceName(req.headers.get("user-agent")) }, seconds);
   return cookie(req, name, seal(kind, { id }, seconds), seconds);
 }
 
@@ -65,10 +65,15 @@ export function checkSuperadmin(username: string, password: string): string | nu
   return results.every(Boolean) ? adminVersion() : null;
 }
 
+const personOf = (record: SignInRecord, settings: Settings) => settings.people.find((p) => p.id === record.personId);
+
 /** Whether a sign-in still counts under the current settings. */
 export function allowedIn(record: SignInRecord, settings: Settings): boolean {
   if (record.kind === "owner") return adminReady() && record.version === adminVersion();
-  if (record.kind === "guest") return settings.passcode.enabled && record.version === settings.passcode.version;
+  if (record.kind === "guest") {
+    if (!settings.passcode.enabled) return false;
+    return record.personId ? personOf(record, settings)?.hash === record.version : record.version === settings.passcode.version;
+  }
   const role = settings.google.enabled && settings.members.find((m) => m.email === record.email)?.role;
   return Boolean(role) && role !== "pending" && role !== "blocked";
 }
@@ -87,7 +92,11 @@ export async function getSession(req: NextRequest): Promise<Session> {
 
   if (settings.passcode.enabled) {
     const guest = await read(req, "guest");
-    if (guest && allowedIn(guest, settings)) roles.push(settings.passcode.role);
+    if (guest && allowedIn(guest, settings)) {
+      const person = personOf(guest, settings);
+      roles.push((person ?? settings.passcode).role);
+      name = person?.name ?? null;
+    }
   }
 
   if (settings.google.enabled) {

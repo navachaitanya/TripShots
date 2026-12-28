@@ -2,8 +2,16 @@ import type { NextRequest } from "next/server";
 import { requireRole, requireSameSite } from "@/lib/access";
 import { DriveError, requireFile } from "@/lib/drive";
 import { json, respond } from "@/lib/http";
-import { changeSocial } from "@/lib/social";
+import { changeSocial, peopleOf } from "@/lib/social";
 import { REACTIONS } from "@/lib/types";
+
+/** Who opened this file and who reacted. */
+export const GET = (req: NextRequest, ctx: RouteContext<"/api/social/[id]">) =>
+  respond(async () => {
+    await requireRole(req, "viewer");
+    const file = await requireFile((await ctx.params).id);
+    return json(await peopleOf(req, file.id));
+  });
 
 /** Counts a view, or sets or removes a reaction. */
 export const POST = (req: NextRequest, ctx: RouteContext<"/api/social/[id]">) =>

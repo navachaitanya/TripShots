@@ -4,9 +4,7 @@ import { useState } from "react";
 import { LogOut, Trash2, UserPlus } from "lucide-react";
 import { formatSize } from "@/lib/client";
 import type { AdminStats, AdminView, MemberRole, PersonStats, SignedIn, VisitorsView } from "@/lib/types";
-import { field, ROLE_NAMES, send, when, type Change } from "./admin-parts";
-
-const count = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
+import { count, field, ROLE_NAMES, send, when, type Change } from "./admin-parts";
 
 export function Totals({ stats }: { stats: AdminStats }) {
   const { photos, videos, photoBytes, videoBytes } = stats.total;
@@ -52,12 +50,14 @@ export function Visitors({ visitors }: { visitors: VisitorsView }) {
       {visitors.visitors.map((v) => (
         <li key={v.key} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5 px-4 py-3">
           <div className="min-w-0">
-            <p className="break-words font-medium">{v.name ?? "Visitor without a folder"}{v.own && <span className="font-normal text-muted"> (this device)</span>}</p>
+            <p className="break-words font-medium">{v.name ?? "No name yet"}{v.own && <span className="font-normal text-muted"> (this device)</span>}</p>
             <p className="text-sm text-muted">{v.device} · first visit {when(v.firstSeenAt)}</p>
+            {v.links.length > 0 && <p className="break-words text-sm text-muted">Opened the link for {v.links.join(", ")}</p>}
           </div>
           <div className="text-sm text-muted sm:text-right">
             <p>{v.doing ? <span className="font-semibold text-forest">{DOING[v.doing]}{v.left > 0 && `, ${count(v.left, "file")} to go`}</span> : `Last visit ${when(v.lastSeenAt)}`}</p>
             <p>{count(v.viewed, "file")} viewed, {count(v.reacted, "reaction")}</p>
+            {v.downloaded + v.uploaded > 0 && <p>{v.downloaded} downloaded, {v.uploaded} uploaded</p>}
           </div>
         </li>
       ))}

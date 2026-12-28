@@ -10,8 +10,9 @@ export type Layout = "thumbnails" | "list";
 
 /** `selected` is null while nothing is being selected. */
 type Selection = { selected: Set<string> | null; onToggle: (ids: string[], on: boolean) => void };
+type Social = { onPeople: (item: Item) => void };
 
-export function Gallery({ items, layout, onOpen, selected, onToggle }: { items: Item[]; layout: Layout; onOpen: (index: number) => void } & Selection) {
+export function Gallery({ items, layout, onOpen, selected, onToggle, onPeople }: { items: Item[]; layout: Layout; onOpen: (index: number) => void } & Selection & Social) {
   const days: { day: string; entries: { item: Item; index: number }[] }[] = [];
   items.forEach((item, index) => {
     const day = formatDay(item.uploadedAt);
@@ -27,7 +28,7 @@ export function Gallery({ items, layout, onOpen, selected, onToggle }: { items: 
             <h2 className="font-sans text-[15px] font-semibold text-muted">Added {/^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : day}</h2>
             {selected && <DayToggle ids={entries.map(({ item }) => item.id)} selected={selected} onToggle={onToggle} />}
           </div>
-          {layout === "list" ? <Rows entries={entries} onOpen={onOpen} selected={selected} onToggle={onToggle} /> : <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 sm:gap-x-3 lg:grid-cols-4 2xl:grid-cols-6">
+          {layout === "list" ? <Rows entries={entries} onOpen={onOpen} selected={selected} onToggle={onToggle} onPeople={onPeople} /> : <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 sm:gap-x-3 lg:grid-cols-4 2xl:grid-cols-6">
             {entries.map(({ item, index }) => (
               <li key={item.id}>
                 <button type="button" {...action(item, index, { selected, onToggle, onOpen })} className="group block w-full text-left">
@@ -36,8 +37,8 @@ export function Gallery({ items, layout, onOpen, selected, onToggle }: { items: 
                     <span className="truncate font-medium">{item.uploader ?? "From Drive"}</span>
                     <time dateTime={item.uploadedAt} className="shrink-0 text-muted">{formatTime(item.uploadedAt)}</time>
                   </span>
-                  <span className="mt-0.5 block px-0.5"><SocialLine item={item} /></span>
                 </button>
+                <SocialLine item={item} onPeople={selected ? null : onPeople} />
               </li>
             ))}
           </ul>}
@@ -60,20 +61,23 @@ function DayToggle({ ids, selected, onToggle }: { ids: string[]; selected: Set<s
   return <button type="button" onClick={() => onToggle(ids, !all)} className="-my-2.5 min-h-11 shrink-0 rounded-md px-2.5 text-[15px] font-semibold text-forest hover:bg-moss">{all ? "Deselect day" : "Select day"}</button>;
 }
 
-function Rows({ entries, onOpen, selected, onToggle }: { entries: { item: Item; index: number }[]; onOpen: (index: number) => void } & Selection) {
+function Rows({ entries, onOpen, selected, onToggle, onPeople }: { entries: { item: Item; index: number }[]; onOpen: (index: number) => void } & Selection & Social) {
   return (
     <ul className="divide-y divide-line rounded-md border border-line bg-surface">
       {entries.map(({ item, index }) => (
         <li key={item.id} className="flex items-center gap-1 pr-2">
-          <button type="button" {...action(item, index, { selected, onToggle, onOpen })} className="group flex min-w-0 flex-1 items-center gap-3.5 rounded-md p-2.5 text-left hover:bg-moss">
+          <div className="min-w-0 flex-1">
+          <button type="button" {...action(item, index, { selected, onToggle, onOpen })} className="group flex w-full min-w-0 items-center gap-3.5 rounded-md p-2.5 pb-1 text-left hover:bg-moss">
             <span className="w-14 shrink-0"><Thumb item={item} small picked={selected ? selected.has(item.id) : undefined} /></span>
             <span className="grid min-w-0 flex-1 gap-x-6 lg:grid-cols-[minmax(0,1fr)_10rem_5.500rem_5.500rem] lg:items-center">
-              <span className="min-w-0"><span className="block truncate font-medium">{item.name}</span><SocialLine item={item} /></span>
+              <span className="min-w-0 truncate font-medium">{item.name}</span>
               <span className="truncate text-sm text-muted">{item.uploader ?? "From Drive"}<span className="lg:hidden"> · {formatTime(item.uploadedAt)} · {formatSize(item.size)}</span></span>
               <time dateTime={item.uploadedAt} className="hidden text-sm text-muted lg:block">{formatTime(item.uploadedAt)}</time>
               <span className="hidden text-right text-sm tabular-nums text-muted lg:block">{formatSize(item.size)}</span>
             </span>
           </button>
+          <div className="pl-[78px]"><SocialLine item={item} onPeople={selected ? null : onPeople} /></div>
+          </div>
           {!selected && <a href={`${mediaUrl(item.id)}?download`} download={item.name} className="grid size-11 shrink-0 place-items-center rounded-md text-forest hover:bg-moss" aria-label={`Download original of ${item.name}`}><Download size={19} /></a>}
         </li>
       ))}

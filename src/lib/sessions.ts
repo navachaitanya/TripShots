@@ -14,6 +14,8 @@ export type SignInRecord = {
   version: string;
   email: string | null;
   name: string | null;
+  /** Set when a personal passcode was used */
+  personId?: string | null;
   /** The folder this device last uploaded to. The only hint of who a passcode visitor is. */
   folder: string | null;
   device: string;
@@ -70,7 +72,7 @@ function saveSoon() {
   shared.tripshotsSessionTimer ??= setTimeout(() => save().catch(logged), 60_000).unref();
 }
 
-export async function startSession(input: Pick<SignInRecord, "kind" | "version" | "email" | "name" | "device">, seconds: number): Promise<string> {
+export async function startSession(input: Pick<SignInRecord, "kind" | "version" | "email" | "name" | "personId" | "device">, seconds: number): Promise<string> {
   const now = Date.now();
   const id = randomBytes(18).toString("base64url");
   (await records()).set(id, {
