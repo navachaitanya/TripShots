@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { noteFolder, requireRole, requireSameSite } from "@/lib/access";
-import { createUploadSession, DriveError, findDuplicate, putChunk, requirePlace } from "@/lib/drive";
+import { createUploadSession, DriveError, placeUpload, putChunk, requirePlace } from "@/lib/drive";
 import { json, respond } from "@/lib/http";
 import { mediaType } from "@/lib/media-types";
 import { seal, unseal } from "@/lib/seal";
@@ -25,7 +26,7 @@ function shorten(name: string): string {
   return name;
 }
 
-/** Starts an upload. Nothing is sent to Drive when the same file is already in the folder. */
+/** Starts an upload, or asks what to do when an identical file is already in the folder. */
 export const POST = (req: NextRequest) =>
   respond(async () => {
     requireSameSite(req);
@@ -42,13 +43,18 @@ export const POST = (req: NextRequest) =>
     if (!folder) throw bad("Choose or create your folder first.");
 
     await noteFolder(req, folder.name);
-    const duplicate = await findDuplicate(folder.id, name, size);
-    if (duplicate) return json({ duplicate });
+    const place = await placeUpload({
+      folderId: folder.id, name, size,
+      sha: /^[0-9a-f]{64}$/.test(String(body.sha)) ? body.sha : null,
+      key: String(body.key ?? randomUUID()).slice(0, 64),
+      onDuplicate: body.onDuplicate === "keep" || body.onDuplicate === "replace" ? body.onDuplicate : null,
+    });
+    if (!("name" in place)) return json(place);
 
     const modified = Number(body.lastModified);
     const lastModified = modified > 0 && modified <= 8.64e15 ? modified : null;
-    const uri = await createUploadSession({ folderId: folder.id, name, size, type, uploader: shorten(folder.name), lastModified });
-    return json({ ticket: seal("upload", { uri, size }, WEEK) });
+    const uri = await createUploadSession({ folderId: folder.id, name: place.name, originalName: name, size, type, uploader: shorten(folder.name), lastModified });
+    return json({ ticket: seal("upload", { uri, size }, WEEK), name: place.name });
   });
 
 /** Passes one chunk to Drive unchanged. */

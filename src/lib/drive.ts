@@ -7,7 +7,7 @@ const TEST_BASE = process.env.GOOGLE_API_BASE;
 const API = TEST_BASE ?? "https://www.googleapis.com";
 const TOKEN_URL = TEST_BASE ? `${TEST_BASE}/token` : "https://oauth2.googleapis.com/token";
 
-const FILE_FIELDS = "id,name,mimeType,size,createdTime,modifiedTime,appProperties,thumbnailLink,parents,trashed";
+const FILE_FIELDS = "id,name,mimeType,size,createdTime,modifiedTime,appProperties,thumbnailLink,parents,trashed,sha256Checksum";
 const FOLDER_TYPE = "application/vnd.google-apps.folder";
 
 export class DriveError extends Error {
@@ -27,6 +27,7 @@ export type DriveFile = {
   thumbnailLink?: string;
   parents?: string[];
   trashed?: boolean;
+  sha256Checksum?: string;
 };
 
 function rootFolderId(): string {
@@ -245,7 +246,7 @@ export async function listFolderFiles(folders: string[]): Promise<DriveFile[]> {
     do {
       const page = await list({
         q: `(${inParents(folders.slice(i, i + 40))}) and trashed = false and (mimeType contains 'image/' or mimeType contains 'video/')`,
-        fields: "nextPageToken,files(id,name,mimeType,size,createdTime,modifiedTime,parents)",
+        fields: "nextPageToken,files(id,name,mimeType,size,createdTime,modifiedTime,parents,sha256Checksum)",
         pageSize: "1000",
         ...(pageToken && { pageToken }),
       });
@@ -318,19 +319,92 @@ export async function fetchThumbnail(file: DriveFile, width: number, signal: Abo
 
 // ---- Uploads ----
 
-export async function findDuplicate(folderId: string, name: string, size: number): Promise<Item | null> {
-  const { files } = await list({
-    q: `${quote(folderId)} in parents and trashed = false and name = ${quote(name)}`,
-    fields: `files(${FILE_FIELDS})`,
-    pageSize: "100",
-  });
-  const match = files.find((f) => Number(f.size) === size && isMedia(f.mimeType));
-  return match ? toItem(match) : null;
+type Known = { id: string; name: string; size: number; sha: string | null; at: number };
+type FolderIndex = { at: number; files: Map<string, Known> };
+const INDEX_MS = 120_000;
+const folderIndexes = new Map<string, FolderIndex>();
+const indexing = new Map<string, Promise<FolderIndex>>();
+const toKnown = (f: DriveFile): Known => ({ id: f.id, name: f.name, size: Number(f.size ?? 0), sha: f.sha256Checksum ?? null, at: Date.now() });
+
+/** Names, sizes and checksums of everything in a folder. Read once for many uploads. */
+async function folderIndex(folderId: string): Promise<FolderIndex> {
+  const old = folderIndexes.get(folderId);
+  if (old && Date.now() - old.at < INDEX_MS) return old;
+  let pending = indexing.get(folderId);
+  if (!pending) {
+    pending = listFolderFiles([folderId]).then((files) => {
+      const index: FolderIndex = { at: Date.now(), files: new Map(files.map((f) => [f.id, toKnown(f)])) };
+      // Drive can take a moment to list new files, so keep the ones that were just uploaded.
+      for (const known of old?.files.values() ?? []) if (!index.files.has(known.id) && Date.now() - known.at < INDEX_MS) index.files.set(known.id, known);
+      folderIndexes.set(folderId, index);
+      return index;
+    }).finally(() => indexing.delete(folderId));
+    indexing.set(folderId, pending);
+  }
+  return pending;
+}
+
+// Names of uploads that are on their way, so two of them cannot get the same one.
+const reserved = new Map<string, Map<string, { key: string; until: number }>>();
+
+/** The original name, or with -1, -2 and so on when another file in the folder has it. */
+function reserveName(folderId: string, index: FolderIndex, name: string, key: string, ignoreId?: string): string {
+  const held = reserved.get(folderId) ?? new Map<string, { key: string; until: number }>();
+  reserved.set(folderId, held);
+  for (const [other, { until }] of held) if (until < Date.now()) held.delete(other);
+  const used = new Set([...index.files.values()].filter((f) => f.id !== ignoreId).map((f) => f.name.toLowerCase()));
+  const dot = name.lastIndexOf(".");
+  const split = dot > 0 ? dot : name.length;
+  let result = name;
+  for (let n = 1; used.has(result.toLowerCase()) || (held.get(result.toLowerCase())?.key ?? key) !== key; n++) result = `${name.slice(0, split)}-${n}${name.slice(split)}`;
+  held.set(result.toLowerCase(), { key, until: Date.now() + 86_400_000 });
+  return result;
+}
+
+export type Placement = { needsChecksum: true } | { duplicate: Item } | { replaced: Item } | { name: string };
+
+/**
+ * Decides where a new file goes. A file is a duplicate when its contents are the same as one in the folder.
+ * "replace" gives that file the new name. The contents are identical, so nothing is lost and nothing is sent again.
+ */
+export async function placeUpload(input: { folderId: string; name: string; size: number; sha: string | null; key: string; onDuplicate: "keep" | "replace" | null }): Promise<Placement> {
+  const { folderId, name, size, sha, key, onDuplicate } = input;
+  const index = await folderIndex(folderId);
+  if (onDuplicate !== "keep") {
+    const sameSize = [...index.files.values()].filter((f) => f.size === size);
+    if (sameSize.length && !sha) return { needsChecksum: true };
+    for (const known of sameSize) {
+      if (known.sha ? known.sha !== sha : known.name !== name) continue;
+      // It may have been deleted or moved in Drive since the list was read.
+      const file = await getJson<DriveFile>(`files/${known.id}`, { fields: FILE_FIELDS }).catch((error) => {
+        if (error instanceof DriveError && error.status === 404) return null;
+        throw error;
+      });
+      if (!file || file.trashed || !file.parents?.includes(folderId)) {
+        index.files.delete(known.id);
+        continue;
+      }
+      if (!onDuplicate) return { duplicate: toItem(file) };
+      if (file.name === name) return { replaced: toItem(file) };
+      const res = await call(`${API}/drive/v3/files/${file.id}?${new URLSearchParams({ supportsAllDrives: "true", fields: FILE_FIELDS })}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json; charset=UTF-8" },
+        body: JSON.stringify({ name: reserveName(folderId, index, name, key, file.id) }),
+      });
+      if (!res.ok) throw await toDriveError(res);
+      const renamed: DriveFile = await res.json();
+      remember(renamed);
+      index.files.set(renamed.id, toKnown(renamed));
+      return { replaced: toItem(renamed) };
+    }
+  }
+  return { name: reserveName(folderId, index, name, key) };
 }
 
 export async function createUploadSession(input: {
   folderId: string;
   name: string;
+  originalName: string;
   size: number;
   type: string;
   uploader: string;
@@ -346,6 +420,8 @@ export async function createUploadSession(input: {
     },
     body: JSON.stringify({
       name: input.name,
+      // Drive keeps this next to the name, also when the name had to change.
+      originalFilename: input.originalName,
       parents: [input.folderId],
       mimeType: input.type,
       appProperties: { uploader: input.uploader },
@@ -377,6 +453,7 @@ export async function putChunk(uri: string, contentRange: string, chunk: ArrayBu
     remember(file);
     // Counts new uploads at once, without asking Drive for everything again.
     if (file.parents?.[0] && storedCache && !storedCache.files.some((f) => f.id === file.id)) storedCache.files.push(toStored(file));
+    if (file.parents?.[0]) folderIndexes.get(file.parents[0])?.files.set(file.id, toKnown(file));
     return { done: true, item: toItem(file) };
   }
   const error = await toDriveError(res);

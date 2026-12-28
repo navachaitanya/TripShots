@@ -58,7 +58,7 @@ for (let i = 0; i < 75; i++) {
   });
 }
 
-const view = ({ data, scene: s, ...f }) => ({ ...f, ...(s !== undefined && { thumbnailLink: `${BASE}/thumb/${f.id}=s220` }) });
+const view = ({ data, scene: s, ...f }) => ({ ...f, ...(data && { sha256Checksum: createHash("sha256").update(data).digest("hex") }), ...(s !== undefined && { thumbnailLink: `${BASE}/thumb/${f.id}=s220` }) });
 const read = async (req) => { const parts = []; for await (const c of req) parts.push(c); return Buffer.concat(parts); };
 
 createServer(async (req, res) => {
@@ -110,6 +110,10 @@ createServer(async (req, res) => {
   if (url.pathname.startsWith("/thumb/")) {
     const f = files.get(url.pathname.slice(7).replace(/=s\d+$/, ""));
     return res.writeHead(200, { "Content-Type": "image/png" }).end(previews[f.scene % previews.length]);
+  }
+  if (req.method === "PATCH") {
+    const f = files.get(url.pathname.split("/").pop());
+    return f ? send(200, view(Object.assign(f, JSON.parse(await read(req))))) : send(404, {});
   }
   if (url.pathname === "/drive/v3/files" && req.method === "POST") {
     return send(200, view(add({ id: `folder-${randomUUID()}`, ...JSON.parse(await read(req)) })));

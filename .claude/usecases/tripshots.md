@@ -50,6 +50,12 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
   in social.json. The admin page shows who is viewing or uploading now.
 - Formats (2026-12-28): the original plays when the browser can; otherwise ffmpeg makes an H.264 MP4 copy on demand,
   one at a time, kept in /data/videos up to 5 GB. Photos use Drive's previews, so HEIC and RAW show everywhere.
-- Android's photo picker allows 100 files at a time; Browse files has no such limit. TripShots has no limit.
+- Android's photo picker allows 100 files, replaces names with numbers and can remove the location. So on Android the
+  main button opens the file browser. TripShots itself has no limit and never changes names, except -1, -2 when a
+  different file in the same folder has the name. originalFilename in Drive keeps the original.
+- Uploads are copied to IndexedDB first, so a locked phone or a reload does not break them. Files that the device
+  closed before that can be chosen again and continue.
+- Duplicates are found by SHA-256 within the folder. The visitor chooses skip, replace (renames the identical file,
+  nothing is deleted) or keep both, for one or for all.
 - Admin panel (2026-12-28): totals and uploads per person (counted in Drive, person = folder name), logins with
   device and last activity (kept in sessions.json, can be ended), users, passcode, Google sign-in.

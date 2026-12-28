@@ -18,6 +18,7 @@ const sections = (open: boolean): { title: string; text: string[] }[] => [
     title: "What is stored",
     text: [
       "When you upload, TripShots stores your photos and videos unchanged, the name of the folder you choose or create, and the upload time. Files can contain details added by your camera, such as the date, the device and the location.",
+      "While you upload, your browser keeps a copy of the chosen files on your own device, so an interrupted upload can continue. Each copy is removed once its file is uploaded.",
       "Your browser remembers which folder is yours, so you do not have to choose it again. The web server may keep technical logs, such as IP addresses and requested pages, to keep the site running and secure.",
     ],
   },

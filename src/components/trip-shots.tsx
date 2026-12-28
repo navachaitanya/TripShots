@@ -6,15 +6,16 @@ import { Dialog } from "radix-ui";
 import { CheckSquare, Download, Film, Folder as FolderIcon, FolderPlus, Image as ImageIcon, Images, LayoutGrid, List, LogIn, LogOut, Menu, Play, RefreshCw, Upload as UploadIcon, X } from "lucide-react";
 import { api, ApiError, formatSize, mediaUrl } from "@/lib/client";
 import { useActivity } from "@/lib/activity";
-import { onUploaded, useUploads } from "@/lib/uploads";
+import { isFinished, onUploaded, resumeUploads, useUploads } from "@/lib/uploads";
 import type { Count, Counts, Folder, Item, ItemPage, Session, Social, Trip } from "@/lib/types";
 import { Loader, Logo } from "./brand";
 import { CreateFolder } from "./create-folder";
+import { DuplicateDialog } from "./duplicate-dialog";
 import { DownloadDialog, type DownloadRequest } from "./download-dialog";
 import { Gallery, type Layout } from "./gallery";
 import { Gate, restoreAddress } from "./gate";
 import { ShareButton } from "./share-button";
-import { isFinished, ProgressBar, totals, UploadPanel } from "./upload-panel";
+import { ProgressBar, totals, UploadPanel } from "./upload-panel";
 import { Viewer } from "./viewer";
 
 type View = "gallery" | "upload";
@@ -82,6 +83,10 @@ export function TripShots() {
   const left = uploads.filter((u) => u.status !== "failed" && !isFinished(u)).length;
   const myFolder = trips?.find((t) => t.id === tripId)?.people.find((p) => p.id === mineId)?.id ?? null;
   useActivity(Boolean(trips && session?.role), view, myFolder, left);
+
+  // Interrupted uploads go on as soon as the visitor may upload.
+  const mayUpload = Boolean(trips) && (session?.role === "uploader" || session?.role === "admin");
+  useEffect(() => { if (mayUpload) resumeUploads(); }, [mayUpload]);
 
   /** Picks up folders that others have created since the page was opened. */
   const refreshTrips = useCallback(() => {
@@ -247,9 +252,11 @@ export function TripShots() {
         />
       )}
 
-      {trip && view === "gallery" && busy && (
+      <DuplicateDialog uploads={uploads} />
+
+      {trip && view === "gallery" && (busy || progress.failed > 0) && (
         <button type="button" onClick={() => show(trip.id, null, "upload")} className="fixed inset-x-4 bottom-[max(16px,env(safe-area-inset-bottom))] z-30 rounded-md border border-line bg-surface px-4 py-3 text-left shadow-[0_8px_28px_rgb(28_42_34/0.18)] md:left-auto md:right-8 md:w-80">
-          <span className="mb-2 flex justify-between text-[15px] font-semibold"><span>Uploading {progress.finished} of {progress.count}</span><span className="tabular-nums">{progress.percent}%</span></span>
+          <span className="mb-2 flex justify-between text-[15px] font-semibold"><span>{busy ? `Uploading ${progress.finished} of ${progress.count}` : `${progress.failed} not uploaded. Open to fix`}</span><span className="tabular-nums">{progress.percent}%</span></span>
           <ProgressBar percent={progress.percent} label="All uploads" />
         </button>
       )}

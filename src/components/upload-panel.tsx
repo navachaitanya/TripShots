@@ -1,9 +1,9 @@
 "use client";
 
 import { memo, useEffect, useRef, useState } from "react";
-import { Check, CircleAlert, Copy, Film, FolderHeart, FolderOpen, FolderPlus, Image as ImageIcon, Images, RotateCw } from "lucide-react";
+import { Check, CircleAlert, Copy, Film, FolderHeart, FolderOpen, FolderPlus, Image as ImageIcon, Images, RotateCw, X } from "lucide-react";
 import { formatDay, formatSize, formatTime } from "@/lib/client";
-import { addFiles, clearFinished, retryFailed, type Upload } from "@/lib/uploads";
+import { addFiles, canRetry, clearFinished, isFinished, removeUpload, retryFailed, type Upload } from "@/lib/uploads";
 import { mediaType } from "@/lib/media-types";
 import type { Folder, Trip } from "@/lib/types";
 
@@ -35,8 +35,11 @@ export function UploadPanel({ trip, mine, uploads, onCreate, onOpenFolders }: Pa
   }
 
   function add(list: FileList | null) {
-    if (!list?.length || !hasFolder() || !mine) return;
-    addFiles(Array.from(list), mine, trip);
+    if (!list?.length) return;
+    // Files that are chosen again already know their folder.
+    const target = mine ?? uploads.find((u) => u.needsFile)?.folder;
+    if (!target) return void hasFolder();
+    addFiles(Array.from(list), target, trip);
     // On phones the progress list starts below the screen, so bring it into view.
     requestAnimationFrame(() => queue.current?.scrollIntoView({ block: "start" }));
   }
@@ -84,16 +87,17 @@ export function UploadPanel({ trip, mine, uploads, onCreate, onOpenFolders }: Pa
           <span className="hidden md:inline"> You can also drop files here.</span>
         </p>
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-          <button type="button" onClick={() => pick(mediaInput)} className="btn bg-forest text-white hover:bg-forest-deep">
+          {/* Android's photo picker replaces names with numbers, so Android gets the file browser first. */}
+          <button type="button" onClick={() => pick(android ? filesInput : mediaInput)} className="btn bg-forest text-white hover:bg-forest-deep">
             <Images size={19} aria-hidden /> Choose photos and videos
           </button>
-          <button type="button" onClick={() => pick(filesInput)} className="btn border border-line bg-surface hover:bg-moss">
-            <FolderOpen size={19} aria-hidden /> Browse files
+          <button type="button" onClick={() => pick(android ? mediaInput : filesInput)} className="btn border border-line bg-surface hover:bg-moss">
+            <FolderOpen size={19} aria-hidden /> {android ? "Use the photo picker" : "Browse files"}
           </button>
         </div>
         {android && (
           <p className="mt-4 max-w-prose text-[15px] text-muted">
-            <strong className="text-ink">More than 100 files?</strong> Android&apos;s photo picker stops at 100. Use Browse files to select more at once, or choose the next 100 while the first ones upload.
+            <strong className="text-ink">Keep the original names:</strong> use Choose photos and videos, open the menu and pick Images, Videos or your Camera folder. The photo picker replaces the names with numbers, can remove the location, and stops at 100 files.
           </p>
         )}
         {/* Reset the value so the same file can be chosen again. */}
@@ -102,25 +106,23 @@ export function UploadPanel({ trip, mine, uploads, onCreate, onOpenFolders }: Pa
         <p className="mt-4 text-sm text-ochre">Files cannot be deleted here after they are uploaded.</p>
       </div>
 
-      <div ref={queue} className="scroll-mt-20 empty:hidden md:scroll-mt-6"><UploadList uploads={uploads} /></div>
+      <div ref={queue} className="scroll-mt-20 empty:hidden md:scroll-mt-6"><UploadList uploads={uploads} onChooseAgain={() => filesInput.current?.click()} /></div>
 
       <details className="rounded-md border border-line bg-surface px-4">
         <summary className="py-3 font-semibold">Keep full quality and location on your phone</summary>
         <div className="grid gap-3 pb-4 text-[15px] text-muted">
           <p><strong className="text-ink">iPhone:</strong> in the photo picker, tap Options (or the menu button), choose Current as the format and keep Location on. For an exact copy of the original, save it to the Files app first, then use Browse files.</p>
-          <p><strong className="text-ink">Android:</strong> the photo picker can remove the location from photos. Use Browse files to send the untouched file.</p>
-          <p>Keep this page open until everything is uploaded. If the connection drops, the upload continues from where it stopped.</p>
+          <p><strong className="text-ink">Android:</strong> Choose photos and videos opens your files, which keeps the name, the location and the full quality. The photo picker can change them.</p>
+          <p>Keep this page open until everything is uploaded. If the connection drops, the phone locks or the page closes, open TripShots again on the same device and the upload continues from where it stopped.</p>
         </div>
       </details>
     </div>
   );
 }
 
-export const isFinished = (u: Upload) => u.status === "done" || u.status === "duplicate";
-
 export function totals(uploads: Upload[]) {
   const valid = uploads.filter((u) => u.status !== "failed");
-  const total = valid.reduce((sum, u) => sum + u.file.size, 0);
+  const total = valid.reduce((sum, u) => sum + u.size, 0);
   const sent = valid.reduce((sum, u) => sum + u.sent, 0);
   return { count: valid.length, finished: valid.filter(isFinished).length, failed: uploads.length - valid.length, percent: percentOf(sent, total, valid.every(isFinished)) };
 }
@@ -136,9 +138,11 @@ export function ProgressBar({ percent, label }: { percent: number; label: string
   );
 }
 
-function UploadList({ uploads }: { uploads: Upload[] }) {
+function UploadList({ uploads, onChooseAgain }: { uploads: Upload[]; onChooseAgain: () => void }) {
   if (!uploads.length) return null;
   const { count, finished, failed, percent } = totals(uploads);
+  const lost = uploads.filter((u) => u.needsFile).length;
+  const retryable = uploads.some(canRetry);
   return (
     <section aria-labelledby="queue-title">
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4">
@@ -147,11 +151,17 @@ function UploadList({ uploads }: { uploads: Upload[] }) {
           {failed > 0 && <span className="text-clay">, {failed} failed</span>}
         </h2>
         <div className="flex gap-2">
-          {failed > 0 && <button type="button" className="btn px-3 text-forest hover:bg-moss" onClick={() => retryFailed()}>Retry failed</button>}
+          {retryable && <button type="button" className="btn px-3 text-forest hover:bg-moss" onClick={() => retryFailed()}>Retry failed</button>}
           {finished > 0 && <button type="button" className="btn px-3 text-forest hover:bg-moss" onClick={clearFinished}>Clear finished</button>}
         </div>
       </div>
       {count > 0 && <div className="mb-3 mt-1"><ProgressBar percent={percent} label="All uploads" /></div>}
+      {lost > 0 && (
+        <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-clay bg-surface px-4 py-3">
+          <p className="min-w-0 flex-1 basis-60">Your device closed {lost === 1 ? "1 file" : `${lost} files`} before {lost === 1 ? "it was" : "they were"} uploaded. Choose {lost === 1 ? "it" : "them"} again and the upload continues where it stopped.</p>
+          <button type="button" onClick={onChooseAgain} className="btn bg-forest text-white hover:bg-forest-deep">Choose again</button>
+        </div>
+      )}
       <ul className="divide-y divide-line rounded-md border border-line bg-surface">
         {uploads.map((u) => <UploadRow key={u.key} upload={u} />)}
       </ul>
@@ -159,37 +169,49 @@ function UploadList({ uploads }: { uploads: Upload[] }) {
   );
 }
 
+/** Helps to recognise a photo whose name says nothing. */
+const takenAt = (time: number) => { const iso = new Date(time).toISOString(); return `${formatDay(iso)}, ${formatTime(iso)}`; };
+
 /** Only the rows that change are drawn again, which matters with hundreds of files. */
 const UploadRow = memo(function UploadRow({ upload: u }: { upload: Upload }) {
-  const type = mediaType(u.file.name, u.file.type);
+  const type = mediaType(u.name, u.type);
   const Icon = type?.startsWith("video/") ? Film : ImageIcon;
-  const percent = percentOf(u.sent, u.file.size, isFinished(u));
+  const percent = percentOf(u.sent, u.size, isFinished(u));
   const when = u.finishedAt ? `${formatDay(u.finishedAt)}, ${formatTime(u.finishedAt)}` : "";
   const status = {
     waiting: "Waiting",
-    uploading: `${formatSize(u.sent)} of ${formatSize(u.file.size)}`,
-    retrying: "Connection lost. Trying again",
-    done: `Uploaded ${when}`,
-    duplicate: "Already in this trip",
+    checking: "Checking",
+    asking: `Identical to ${u.existing}`,
+    uploading: `${formatSize(u.sent)} of ${formatSize(u.size)}`,
+    retrying: "Interrupted. Trying again",
+    done: `Uploaded ${when}${u.storedAs ? ` as ${u.storedAs}` : ""}`,
+    skipped: "Skipped, already in this folder",
+    replaced: "Replaced the identical file",
     failed: u.error ?? "Upload failed",
   }[u.status];
   return (
     <li className="grid grid-cols-[24px_1fr_auto] items-center gap-3 px-4 py-3 [contain-intrinsic-size:auto_72px] [content-visibility:auto]">
       <Icon size={20} className="text-muted" aria-hidden />
       <div className="min-w-0">
-        <p className="truncate font-medium">{u.file.name}</p>
-        <p className={`text-sm ${u.status === "failed" ? "text-clay" : u.status === "retrying" ? "text-ochre" : "text-muted"}`}>
-          {status}<span className="text-muted">{u.status !== "uploading" && ` · ${formatSize(u.file.size)}`} · {u.trip.name} / {u.folder.name}</span>
+        <p className="truncate font-medium">{u.name}</p>
+        <p className={`text-sm ${u.status === "failed" ? "text-clay" : u.status === "retrying" || u.status === "asking" ? "text-ochre" : "text-muted"}`}>
+          {status}<span className="text-muted">{u.status === "failed" && u.lastModified > 0 && ` · from ${takenAt(u.lastModified)}`}{u.status !== "uploading" && ` · ${formatSize(u.size)}`} · {u.trip.name} / {u.folder.name}</span>
         </p>
-        {(u.status === "uploading" || u.status === "retrying") && <div className="mt-2"><ProgressBar percent={percent} label={u.file.name} /></div>}
+        {(u.status === "uploading" || u.status === "retrying") && <div className="mt-2"><ProgressBar percent={percent} label={u.name} /></div>}
       </div>
       <div className="flex min-w-11 justify-end text-sm font-semibold tabular-nums">
         {u.status === "done" && <Check size={20} className="text-forest" aria-label="Uploaded" />}
-        {u.status === "duplicate" && <Copy size={18} className="text-muted" aria-label="Already uploaded" />}
+        {u.status === "replaced" && <Check size={20} className="text-forest" aria-label="Replaced" />}
+        {u.status === "skipped" && <Copy size={18} className="text-muted" aria-label="Skipped" />}
         {(u.status === "uploading" || u.status === "retrying") && `${percent}%`}
-        {u.status === "failed" && (type && u.file.size > 0
-          ? <button type="button" className="grid size-11 place-items-center rounded-md text-forest hover:bg-moss" onClick={() => retryFailed(u.key)} aria-label={`Retry ${u.file.name}`}><RotateCw size={18} /></button>
-          : <CircleAlert size={20} className="text-clay" aria-label="Failed" />)}
+        {u.status === "failed" && (
+          <>
+            {canRetry(u)
+              ? <button type="button" className="grid size-11 place-items-center rounded-md text-forest hover:bg-moss" onClick={() => retryFailed(u.key)} aria-label={`Retry ${u.name}`}><RotateCw size={18} /></button>
+              : <span className="grid size-11 place-items-center"><CircleAlert size={20} className="text-clay" aria-label="Failed" /></span>}
+            <button type="button" className="grid size-11 place-items-center rounded-md text-muted hover:bg-moss" onClick={() => removeUpload(u.key)} aria-label={`Remove ${u.name} from this list`}><X size={18} /></button>
+          </>
+        )}
       </div>
     </li>
   );

@@ -61,7 +61,32 @@ for (const [name, size] of [[`it's ${run}.HEIC`, 70_001], [`${run}.MOV`, 12 * 10
   check(`${name} comes back identical`, sha(back) === sha(data));
   const part = await fetch(`${api}media/${item.id}`, { headers: { Range: "bytes=100-199" } });
   check(`${name} supports seeking`, part.status === 206 && (await part.arrayBuffer()).byteLength === 100, part.status);
-  check(`${name} is not stored twice`, Boolean((await begin({ name, size })).body.duplicate));
+  check(`${name} is checked before it is stored twice`, (await begin({ name, size })).body.needsChecksum && (await begin({ name, size, sha: sha(data) })).body.duplicate?.name === name);
+}
+
+{
+  const send = async (file, data) => {
+    const started = (await begin({ size: data.length, ...file })).body;
+    let item;
+    for (let i = 0; i < 5 && started.ticket && !item; i++) item = (await request("uploads", { method: "PUT", headers: { "x-upload-ticket": started.ticket, "x-upload-offset": "0" }, body: data })).body?.item;
+    return { ...started, item };
+  };
+  const previous = mine;
+  mine = (await createFolder(`Names ${run}`, "folder-2")).body.folder;
+  const [a, b, c] = [randomBytes(900), randomBytes(901), randomBytes(902)];
+  const three = await Promise.all([a, b, c].map((data, i) => send({ name: i ? "photo.JPG" : "Photo.jpg", key: `k${i}` }, data)));
+  const names = three.map((t) => t.item?.name.toLowerCase()).sort();
+  check("different files with one name get -1 and -2, also at the same time", JSON.stringify(names) === '["photo-1.jpg","photo-2.jpg","photo.jpg"]', names);
+  check("the same upload keeps its name when it starts again", (await begin({ name: "new.jpg", size: 5, key: "same" })).body.name === "new.jpg" && (await begin({ name: "new.jpg", size: 5, key: "same" })).body.name === "new.jpg" && (await begin({ name: "new.jpg", size: 5, key: "other" })).body.name === "new-1.jpg");
+  const replaced = await send({ name: "Beach.jpg", sha: sha(a), onDuplicate: "replace" }, a);
+  check("replacing an identical file gives it the new name", replaced.replaced?.name === "Beach.jpg" && replaced.replaced.id === three[0].item.id, replaced);
+  check("keeping both stores a second copy", (await send({ name: "Beach.jpg", sha: sha(a), onDuplicate: "keep" }, a)).item?.name === "Beach-1.jpg");
+  check("a file with other contents cannot be renamed this way", Boolean((await begin({ name: "x.jpg", size: 900, sha: sha(b), onDuplicate: "replace" })).body.ticket));
+  check("nothing was lost", (await request(`items?folder=${mine.id}`)).body.items.length === 4);
+  const elsewhere = mine;
+  mine = (await createFolder(`Other ${run}`, "folder-2")).body.folder;
+  check("the same file and name are fine in another folder", (await send({ name: "Beach.jpg", sha: sha(a) }, a)).item?.name === "Beach.jpg" && elsewhere.id !== mine.id);
+  mine = previous;
 }
 
 const countOf = async () => (await request("counts")).body?.counts?.[mine.id];

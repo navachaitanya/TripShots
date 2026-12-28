@@ -26,7 +26,7 @@ function unique(path: string, used: Set<string>): string {
   const dot = path.lastIndexOf(".");
   const split = dot > path.lastIndexOf("/") + 1 ? dot : path.length;
   let result = path;
-  for (let n = 2; used.has(result.toLowerCase()); n++) result = `${path.slice(0, split)} (${n})${path.slice(split)}`;
+  for (let n = 1; used.has(result.toLowerCase()); n++) result = `${path.slice(0, split)}-${n}${path.slice(split)}`;
   used.add(result.toLowerCase());
   return result;
 }
