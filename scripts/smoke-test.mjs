@@ -1,5 +1,6 @@
 // Checks a running demo: uploads through failures, compares every byte, and tries what must be refused.
-// Usage: node scripts/smoke-test.mjs [address]      Run it against the demo only, because it adds files.
+// Usage: node scripts/smoke-test.mjs [address]      Run it against the demo only, because it adds files
+// and switches settings on and off.
 import { createHash, randomBytes } from "node:crypto";
 
 const site = process.argv[2] ?? "http://127.0.0.1:3101/TripShots/";
@@ -70,6 +71,103 @@ check("uploads show in the person's folder and in the trip", inTrip === 2 && inF
 check("forged tickets are refused", (await request("uploads", { headers: { "x-upload-ticket": "abcd" } })).status === 410);
 check("nothing can be deleted", (await request("media/private-file", { method: "DELETE" })).status === 405);
 check("the page loads", (await fetch(site)).status === 200);
+
+// ---- Passcode, Google sign-in and the admin page ----
+
+/** Remembers cookies like a browser. */
+function visitor(address = "10.0.0.1") {
+  const jar = new Map();
+  return async (path, { method = "GET", body, headers } = {}) => {
+    const res = await fetch(new URL(path, api), {
+      method, redirect: "manual", signal: AbortSignal.timeout(20_000), body: body && JSON.stringify(body),
+      headers: { "x-real-ip": address, cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; "), ...headers },
+    });
+    for (const line of res.headers.getSetCookie()) {
+      const [, name, value] = line.match(/^([^=]+)=([^;]*)/);
+      if (value) jar.set(name, value); else jar.delete(name);
+      if (!/HttpOnly; SameSite=Lax/.test(line)) check(`cookie ${name} is protected`, false, line);
+    }
+    return { status: res.status, headers: res.headers, body: await res.json().catch(() => null) };
+  };
+}
+const statuses = async (visit) => {
+  const upload = { method: "POST", body: { folderId: mine.id, name: `${run}.jpg`, size: 5 } };
+  const calls = [["folders"], ["items?folder=folder-1"], [`media/${sample.id}`], [`preview/${sample.id}`], ["folders", { method: "POST", body: { tripId: "folder-1", name: person } }], ["uploads", upload], ["uploads"], ["uploads", { method: "PUT" }], ["admin"], ["admin", { method: "PATCH", body: { uploads: true } }], ["admin/members", { method: "PUT", body: { email: "x@example.test", role: "admin" } }]];
+  const result = [];
+  for (const [path, init] of calls) result.push((await visit(path, init)).status);
+  return result;
+};
+const sample = (await request(`items?folder=${mine.id}`)).body.items[0];
+const owner = visitor("10.0.0.9");
+check("the admin page needs a sign-in", (await owner("admin")).status === 403);
+check("a wrong admin password is refused", (await owner("admin/session", { method: "POST", body: { password: "wrong" } })).status === 403);
+check("the admin password works", (await owner("admin/session", { method: "POST", body: { password: "demo-admin-password" } })).status === 200);
+const before = (await owner("admin")).body;
+check("everything starts switched off", !before.passcode.enabled && !before.google.enabled && !before.captcha.enabled && before.uploads, before);
+const set = async (body) => {
+  const result = await owner("admin", { method: "PATCH", body });
+  if (result.status >= 500) check(`settings can be saved: ${JSON.stringify(body)}`, false, result.body);
+  return result;
+};
+try {
+  check("the passcode cannot be switched on before it is set", before.passcode.isSet || (await set({ passcode: true })).status === 400);
+  check("short passcodes are refused", (await set({ newPasscode: "short" })).status === 400);
+  check("other sites cannot change settings", (await owner("admin", { method: "PATCH", body: { uploads: false }, headers: { origin: "https://evil.example" } })).status === 403);
+  check("the passcode is never sent back", !JSON.stringify((await set({ newPasscode: "three green hills", passcode: true, passcodeRole: "uploader" })).body).includes("hash"));
+
+  const guest = visitor("10.0.0.2");
+  const blocked = await statuses(guest);
+  check("without the passcode every route is closed", blocked.every((status) => status === 401), blocked);
+  check("a ticket opens one file for a TV", (await guest(`media/${sample.id}?t=${sample.ticket}`)).status === 200);
+  const other = (await owner(`items?folder=${mine.id}`)).body.items[1];
+  check("a ticket does not open another file", (await guest(`media/${other.id}?t=${sample.ticket}`)).status === 401);
+  check("a changed ticket is refused", (await guest(`media/${sample.id}?t=${sample.ticket.slice(0, -4)}AAAA`)).status === 401);
+  check("a wrong passcode is refused", (await guest("session/passcode", { method: "POST", body: { passcode: "three blue hills" } })).status === 403);
+  check("the right passcode works", (await guest("session/passcode", { method: "POST", body: { passcode: " three green hills " } })).status === 200);
+  check("a guest can view and upload, but not manage", JSON.stringify(await statuses(guest)) === JSON.stringify([200, 200, 200, 404, 200, 200, 410, 410, 403, 403, 403]), await statuses(guest));
+  await set({ passcodeRole: "viewer" });
+  check("a guest can be limited to viewing", JSON.stringify((await statuses(guest)).slice(4, 8)) === "[403,403,403,403]");
+  await set({ passcodeRole: "uploader", uploads: false });
+  check("closing uploads stops everyone but admins", (await statuses(guest))[5] === 403 && (await statuses(owner))[5] === 200);
+  await set({ uploads: true, newPasscode: "three other hills" });
+  check("a new passcode signs everyone out", (await guest("folders")).status === 401);
+
+  await set({ passcode: false, google: true, newAccounts: "pending" });
+  const googleSignIn = async (visit, account) => {
+    const start = await visit("auth/google");
+    const page = await (await fetch(start.headers.get("location"))).text();
+    const back = [...page.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replaceAll("&amp;", "&")).find((url) => Buffer.from(new URL(url).searchParams.get("code"), "base64url").includes(account));
+    return { back, done: await visit(back) };
+  };
+  const asha = visitor("10.0.0.3");
+  const { back, done } = await googleSignIn(asha, "asha@example.test");
+  check("Google sign-in returns to the site", done.status === 302 && done.headers.get("location") === "/TripShots/", done.headers.get("location"));
+  const session = (await asha("session")).body;
+  check("a new account waits for approval", session.waiting && session.role === null && (await asha("folders")).status === 401, session);
+  check("a sign-in answer cannot be used by someone else", (await visitor()(back)).headers.get("location").endsWith("signin=failed"));
+  const role = (value) => owner("admin/members", { method: "PUT", body: { email: "asha@example.test", role: value } });
+  const allowed = {};
+  for (const value of ["viewer", "uploader", "admin", "blocked"]) {
+    await role(value);
+    const result = await statuses(asha);
+    allowed[value] = [result[0], result[5], result[8]].join();
+  }
+  check("roles apply at once", JSON.stringify(allowed) === JSON.stringify({ viewer: "200,403,403", uploader: "200,200,403", admin: "200,200,200", blocked: "401,401,401" }), allowed);
+  await owner("admin/members", { method: "DELETE", body: { email: "asha@example.test" } });
+  check("a removed person is signed out", (await asha("folders")).status === 401);
+
+  await set({ google: false, passcode: true, captcha: true });
+  check("the security check cannot be skipped", (await visitor("10.0.0.5")("session/passcode", { method: "POST", body: { passcode: "three other hills" } })).body.code === "captcha");
+  await set({ captcha: false });
+  const guesser = visitor("10.0.0.6");
+  for (let i = 0; i < 10; i++) await guesser("session/passcode", { method: "POST", body: { passcode: `guess number ${i}` } });
+  check("guessing is stopped after 10 tries", (await guesser("session/passcode", { method: "POST", body: { passcode: "three other hills" } })).status === 429);
+  check("others can still sign in", (await visitor("10.0.0.7")("session/passcode", { method: "POST", body: { passcode: "three other hills" } })).status === 200);
+} finally {
+  await owner("admin/members", { method: "DELETE", body: { email: "x@example.test" } });
+  await set({ passcode: false, google: false, captcha: false, uploads: true });
+}
+check("the site is open again", (await request("folders")).status === 200);
 
 console.log(failed ? `${failed} checks failed` : "All checks passed");
 process.exit(failed ? 1 : 0);

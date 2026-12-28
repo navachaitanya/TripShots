@@ -78,6 +78,10 @@ check_settings() {
   if [[ -z "$(setting APP_SECRET)" ]]; then
     save_setting APP_SECRET "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
   fi
+  if [[ -z "$(setting ADMIN_PASSWORD)" ]]; then
+    save_setting ADMIN_PASSWORD "$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+  fi
+  if [[ -n "$DOMAIN" ]]; then save_setting SITE_URL "https://$DOMAIN"; fi
 }
 
 warn_low_memory() {
@@ -177,6 +181,8 @@ main() {
   check_drive
   connect_nginx
   say "TripShots is running on this server at http://127.0.0.1:${TRIPSHOTS_PORT:-3100}/TripShots/"
+  echo "Admin page: $(setting SITE_URL)/TripShots/admin"
+  echo "To see its password: grep ADMIN_PASSWORD .env.local"
 }
 
 main "$@"

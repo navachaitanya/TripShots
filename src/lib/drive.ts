@@ -1,4 +1,5 @@
 import "server-only";
+import { linkTicket } from "./access";
 import type { Folder, Item, ItemPage, Trip } from "./types";
 
 // GOOGLE_API_BASE is only set for local testing against scripts/mock-drive.mjs.
@@ -215,6 +216,7 @@ export function toItem(file: DriveFile): Item {
     size: Number(file.size ?? 0),
     uploadedAt: file.createdTime,
     uploader: place?.person?.name ?? file.appProperties?.uploader ?? null,
+    ticket: linkTicket(file.id),
   };
 }
 

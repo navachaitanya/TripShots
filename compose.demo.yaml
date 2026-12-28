@@ -13,6 +13,14 @@ services:
       GOOGLE_REFRESH_TOKEN: demo
       DRIVE_ROOT_FOLDER: root-folder
       APP_SECRET: demo-only-not-a-secret-0123456789abcdef
+      ADMIN_PASSWORD: demo-admin-password
+      SITE_URL: http://localhost:${TRIPSHOTS_DEMO_PORT:-3101}
+      GOOGLE_WEB_CLIENT_ID: demo-web
+      GOOGLE_WEB_CLIENT_SECRET: demo
+      DEMO_SIGN_IN_PAGE: http://localhost:4010/authorize
+      # Keys that Cloudflare publishes for testing. They always pass.
+      TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
     ports:
       - "127.0.0.1:${TRIPSHOTS_DEMO_PORT:-3101}:3000"
     depends_on: [mock-drive]
@@ -20,6 +28,7 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+      - /data:uid=1000,gid=1000
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
@@ -30,6 +39,8 @@ services:
     environment:
       MOCK_HOST: 0.0.0.0
       MOCK_BASE: http://mock-drive:4010
+    ports:
+      - "127.0.0.1:4010:4010"
     volumes:
       - ./scripts/mock-drive.mjs:/mock-drive.mjs:ro
     user: node

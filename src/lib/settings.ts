@@ -1,0 +1,95 @@
+import "server-only";
+import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DriveError } from "./drive";
+import type { MemberRole, NewAccountRole, PasscodeRole } from "./types";
+
+export type Member = { email: string; name: string; role: MemberRole; lastSignIn: string | null };
+
+export type Settings = {
+  /** When false, only admins can upload. */
+  uploads: boolean;
+  /** `version` changes with every new passcode, which signs out everyone who used the old one. */
+  passcode: { enabled: boolean; hash: string | null; version: string; role: PasscodeRole };
+  captcha: { enabled: boolean };
+  google: { enabled: boolean; newAccounts: NewAccountRole };
+  members: Member[];
+};
+
+// Everything starts switched off, so the site is open until the owner decides otherwise.
+const DEFAULTS: Settings = {
+  uploads: true,
+  passcode: { enabled: false, hash: null, version: "", role: "uploader" },
+  captcha: { enabled: false },
+  google: { enabled: false, newAccounts: "pending" },
+  members: [],
+};
+
+const DIR = process.env.DATA_DIR ?? join(process.cwd(), "data");
+const FILE = join(DIR, "settings.json");
+
+// Routes can be bundled separately, so what they must share lives on globalThis.
+const shared = globalThis as typeof globalThis & {
+  tripshotsSettings?: { modified: number; value: Settings };
+  tripshotsWrites?: Promise<unknown>;
+};
+
+export async function readSettings(): Promise<Settings> {
+  try {
+    const { mtimeMs } = await stat(FILE);
+    if (shared.tripshotsSettings?.modified !== mtimeMs) {
+      const saved = JSON.parse(await readFile(FILE, "utf8"));
+      shared.tripshotsSettings = { modified: mtimeMs, value: { ...DEFAULTS, ...saved } };
+    }
+    return shared.tripshotsSettings.value;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return DEFAULTS;
+    // A damaged file must not open a protected site.
+    console.error("The settings file cannot be read:", error);
+    throw new DriveError(503, "settings", "The site settings cannot be read. The owner needs to check the server.");
+  }
+}
+
+/** Applies changes one after another, and replaces the file in one step. */
+export function changeSettings(change: (draft: Settings) => void | Promise<void>): Promise<Settings> {
+  const result = (shared.tripshotsWrites ?? Promise.resolve()).then(async () => {
+    const draft = structuredClone(await readSettings());
+    await change(draft);
+    try {
+      await mkdir(DIR, { recursive: true });
+      const temporary = `${FILE}.${randomBytes(4).toString("hex")}`;
+      await writeFile(temporary, JSON.stringify(draft, null, 2), { mode: 0o600 });
+      await rename(temporary, FILE);
+    } catch (error) {
+      console.error("The settings file cannot be written:", error);
+      throw new DriveError(500, "settings", "The change could not be saved, so nothing has changed. Check the server log.");
+    }
+    shared.tripshotsSettings = undefined;
+    return draft;
+  });
+  shared.tripshotsWrites = result.catch(() => {});
+  return result;
+}
+
+const derive = (passcode: string, salt: Buffer) =>
+  new Promise<Buffer>((resolve, reject) => scrypt(passcode.normalize("NFKC"), salt, 32, (error, key) => (error ? reject(error) : resolve(key))));
+
+export async function hashPasscode(passcode: string): Promise<string> {
+  const salt = randomBytes(16);
+  return `${salt.toString("base64url")}.${(await derive(passcode, salt)).toString("base64url")}`;
+}
+
+export async function matchesPasscode(passcode: string, hash: string | null): Promise<boolean> {
+  if (!hash) return false;
+  const [salt, key] = hash.split(".").map((part) => Buffer.from(part, "base64url"));
+  return timingSafeEqual(await derive(passcode, salt), key);
+}
+
+/** Which optional features have their keys in the environment. */
+export const ready = {
+  google: () => Boolean(process.env.GOOGLE_WEB_CLIENT_ID && process.env.GOOGLE_WEB_CLIENT_SECRET && process.env.SITE_URL),
+  captcha: () => Boolean(process.env.TURNSTILE_SITE_KEY && process.env.TURNSTILE_SECRET_KEY),
+};
+
+export const captchaActive = (settings: Settings) => settings.captcha.enabled && ready.captcha();

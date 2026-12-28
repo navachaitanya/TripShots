@@ -1,13 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { Logo } from "@/components/brand";
+import { isOpen } from "@/lib/access";
+import { readSettings } from "@/lib/settings";
 
 export const metadata: Metadata = {
   title: "Privacy policy: TripShots",
   description: "What TripShots stores, where it is kept and who can see it.",
 };
 
-const sections: { title: string; text: string[] }[] = [
+const OPEN = "This site currently has no sign-in. Anyone who has its address can view and download everything in it, and see the names of the people who uploaded. Upload only what you are happy to share that way.";
+const PROTECTED = "Only people who have the passcode or a Google account approved by the owner can open the trips. They can view and download everything in them, and see the names of the people who uploaded.";
+
+const sections = (open: boolean): { title: string; text: string[] }[] => [
   {
     title: "What is stored",
     text: [
@@ -19,13 +25,20 @@ const sections: { title: string; text: string[] }[] = [
     title: "Where it is kept and who can see it",
     text: [
       "Files are kept in the Google Drive of the person who runs this site. That person can see, download and delete them.",
-      "This site currently has no sign-in. Anyone who has its address can view and download everything in it, and see the names of the people who uploaded. Upload only what you are happy to share that way.",
+      open ? OPEN : PROTECTED,
+    ],
+  },
+  {
+    title: "Signing in",
+    text: [
+      "If a passcode is used, your browser keeps a cookie so you do not have to enter it again. If you sign in with Google, TripShots receives your name and email address and keeps them, with the time you last signed in, so the owner can decide who gets in. It gets no access to your Google Drive, photos or other data.",
+      "A security check by Cloudflare Turnstile may run on the passcode page. Cloudflare then receives technical details about your browser to tell people from automated programs.",
     ],
   },
   {
     title: "Use of Google Drive",
     text: [
-      "Only the owner of this site connects a Google account. Visitors are not asked for access to theirs. TripShots uses the owner's Drive access only to list the trip folders, save uploads and show the photos and videos in those folders.",
+      "Only the owner of this site connects a Google Drive. TripShots uses the owner's Drive access only to list the trip folders, save uploads and show the photos and videos in those folders.",
       "TripShots' use of information received from Google APIs follows the Google API Services User Data Policy, including the Limited Use requirements.",
     ],
   },
@@ -42,13 +55,15 @@ const sections: { title: string; text: string[] }[] = [
   },
 ];
 
-export default function PrivacyPage() {
+export default async function PrivacyPage() {
+  await connection();
+  const open = isOpen(await readSettings());
   return (
     <main className="mx-auto max-w-2xl px-5 pb-20 pt-6 md:pt-10">
       <Link href="/" className="inline-block rounded-sm" aria-label="TripShots home"><Logo /></Link>
       <h1 className="mt-10 text-3xl font-bold tracking-tight md:text-4xl">Privacy policy</h1>
       <p className="mt-2 text-muted">Last updated 28 December 2026</p>
-      {sections.map(({ title, text }) => (
+      {sections(open).map(({ title, text }) => (
         <section key={title} className="mt-8">
           <h2 className="text-xl font-bold tracking-tight">{title}</h2>
           {text.map((paragraph) => <p key={paragraph} className="mt-2 leading-relaxed">{paragraph}</p>)}

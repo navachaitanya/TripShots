@@ -1,12 +1,23 @@
 import type { NextRequest } from "next/server";
+import { requireRole, requireSameSite } from "@/lib/access";
 import { createUploadSession, DriveError, findDuplicate, putChunk, requirePlace } from "@/lib/drive";
 import { json, respond } from "@/lib/http";
 import { mediaType } from "@/lib/media-types";
 import { seal, unseal } from "@/lib/seal";
 
+type Ticket = { uri: string; size: number };
+const WEEK = 7 * 86_400;
+
 const MAX_CHUNK = 16 * 1024 * 1024;
 const TICKET = "x-upload-ticket";
 const bad = (message: string, code = "bad_request") => new DriveError(400, code, message);
+
+async function openTicket(req: NextRequest): Promise<Ticket> {
+  await requireRole(req, "uploader");
+  const ticket = unseal<Ticket>("upload", req.headers.get(TICKET));
+  if (!ticket) throw new DriveError(410, "session_expired", "The upload session is not valid.");
+  return ticket;
+}
 
 /** Drive allows 124 bytes for a property name and value together. */
 function shorten(name: string): string {
@@ -17,6 +28,8 @@ function shorten(name: string): string {
 /** Starts an upload. Nothing is sent to Drive when the same file is already in the folder. */
 export const POST = (req: NextRequest) =>
   respond(async () => {
+    requireSameSite(req);
+    await requireRole(req, "uploader");
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") throw bad("Invalid request.");
     const name = String(body.name ?? "").replace(/[\p{Cc}/\\]/gu, "_").slice(0, 250);
@@ -34,13 +47,13 @@ export const POST = (req: NextRequest) =>
     const modified = Number(body.lastModified);
     const lastModified = modified > 0 && modified <= 8.64e15 ? modified : null;
     const uri = await createUploadSession({ folderId: folder.id, name, size, type, uploader: shorten(folder.name), lastModified });
-    return json({ ticket: seal({ uri, size }) });
+    return json({ ticket: seal("upload", { uri, size }, WEEK) });
   });
 
 /** Passes one chunk to Drive unchanged. */
 export const PUT = (req: NextRequest) =>
   respond(async () => {
-    const { uri, size } = unseal(req.headers.get(TICKET));
+    const { uri, size } = await openTicket(req);
     const start = Number(req.headers.get("x-upload-offset"));
     const declared = Number(req.headers.get("content-length"));
     if (!(declared > 0 && declared <= MAX_CHUNK)) throw bad("Invalid chunk size.");
@@ -53,6 +66,6 @@ export const PUT = (req: NextRequest) =>
 /** Says how much of the file Drive already has, so an interrupted upload can continue. */
 export const GET = (req: NextRequest) =>
   respond(async () => {
-    const { uri, size } = unseal(req.headers.get(TICKET));
+    const { uri, size } = await openTicket(req);
     return json(await putChunk(uri, `bytes */${size}`, null));
   });

@@ -1,0 +1,14 @@
+import type { NextRequest } from "next/server";
+import { getSession, requireSameSite, signOut } from "@/lib/access";
+import { json, respond } from "@/lib/http";
+
+export const GET = (req: NextRequest) => respond(async () => json(await getSession(req)));
+
+/** Signs out of everything on this device. */
+export const DELETE = (req: NextRequest) =>
+  respond(async () => {
+    requireSameSite(req);
+    const res = json({ ok: true });
+    for (const value of signOut(req)) res.headers.append("Set-Cookie", value);
+    return res;
+  });

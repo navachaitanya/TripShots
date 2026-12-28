@@ -133,9 +133,38 @@ add to that site. HTTPS is required for casting and for keeping phone screens on
 
 Anyone who can push to `main` can then change what runs on your server.
 
+## 8. Passcode, Google sign-in and the admin page
+The admin page is at `https://YOUR-DOMAIN/TripShots/admin`. `setup-deploy-run.sh` creates its password. To see it on
+the server: `grep ADMIN_PASSWORD .env.local`. On your PC, set `ADMIN_PASSWORD` in `.env.local` yourself.
+
+Everything is off at first, so anyone with the link can view and upload. Changes on the admin page apply at once:
+
+| Switch | What it does |
+|---|---|
+| Uploads | Off: only admins can add files. The gallery stays available. |
+| Shared passcode | Everyone enters one passcode per device. Saving a new one signs everyone out. |
+| Security check | Adds Cloudflare Turnstile to the passcode page. |
+| Google sign-in | People use their Google account. You approve them and set their role. |
+
+With both the passcode and Google sign-in on, either one lets people in.
+
+**Google sign-in** needs a second OAuth client, because the first one only connects your Drive:
+
+1. In Google Auth Platform, open **Clients > Create client** and choose **Web application**.
+2. Under **Authorized redirect URIs** add exactly `https://YOUR-DOMAIN/TripShots/api/auth/google/callback`.
+3. Put the values in `GOOGLE_WEB_CLIENT_ID` and `GOOGLE_WEB_CLIENT_SECRET` in `.env.local` on the server.
+   `SITE_URL` must be `https://YOUR-DOMAIN`; `setup-deploy-run.sh --domain YOUR-DOMAIN` fills it in.
+4. Run `./setup-deploy-run.sh`, then turn the switch on.
+
+**Security check:** in the Cloudflare dashboard, open **Turnstile**, add a widget for your domain, put its keys in
+`TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, and run `./setup-deploy-run.sh`.
+
+Settings are kept in the Docker volume `tripshots_data`. Deleting that volume resets them, which opens the site again.
+
 ## If something is wrong
 - App log: `docker compose logs --tail 50 app`, run in the project folder.
 - "The Google Drive connection has expired": empty the `GOOGLE_REFRESH_TOKEN` line in
   `.env.local` on the server and run `bash setup-deploy-run.sh`. It asks you to sign in again.
+- Forgot the admin password: change `ADMIN_PASSWORD` in `.env.local` and run `./setup-deploy-run.sh`.
 - To stop all access at once: `bash scripts/stop.sh`.
 - Port 3100 already in use: put `export TRIPSHOTS_PORT=3110` in `~/.bashrc`, then run the setup script with `--domain` again.

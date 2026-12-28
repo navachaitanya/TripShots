@@ -140,7 +140,8 @@ function Media({ item, videoRef, autoPlay, onLoaded, onEnded }: {
     return (
       <video
         ref={videoRef}
-        src={mediaUrl(item.id)}
+        // AirPlay hands this address to the TV, which cannot sign in, so it carries its own ticket.
+        src={"webkitShowPlaybackTargetPicker" in HTMLVideoElement.prototype ? `${mediaUrl(item.id)}?t=${item.ticket}` : mediaUrl(item.id)}
         controls
         playsInline
         autoPlay={autoPlay}

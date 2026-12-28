@@ -2,46 +2,33 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, CircleAlert, Copy, Film, FolderHeart, FolderOpen, FolderPlus, Image as ImageIcon, Images, RotateCw } from "lucide-react";
-import { api, ApiError, formatDay, formatSize, formatTime } from "@/lib/client";
+import { formatDay, formatSize, formatTime } from "@/lib/client";
 import { addFiles, clearFinished, retryFailed, type Upload } from "@/lib/uploads";
 import { mediaType } from "@/lib/media-types";
 import type { Folder, Trip } from "@/lib/types";
 
 // Naming HEIC here asks iPhones to hand over the original instead of a JPEG copy.
 const ACCEPT = "image/*,video/*,image/heic,image/heif,.heic,.heif,.dng,.mov,.mp4";
-const folderKey = (tripId: string) => `tripshots.folder.${tripId}`;
 
-export function UploadPanel({ trip, uploads, onCreated }: { trip: Trip; uploads: Upload[]; onCreated: (tripId: string, folder: Folder) => void }) {
-  const [mineId, setMineId] = useState<string | null>(null);
+type PanelProps = { trip: Trip; mine: Folder | null; uploads: Upload[]; onCreate: () => void; onOpenFolders: () => void };
+
+/** The folder itself is chosen in the sidebar, which phones open with onOpenFolders. */
+export function UploadPanel({ trip, mine, uploads, onCreate, onOpenFolders }: PanelProps) {
   const [missing, setMissing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const chooser = useRef<HTMLDivElement>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
   const queue = useRef<HTMLDivElement>(null);
-  const mine = trip.people.find((p) => p.id === mineId) ?? null;
+  const hasPeople = trip.people.length > 0;
 
-  useEffect(() => {
-    setMissing(false);
-    try {
-      setMineId(localStorage.getItem(folderKey(trip.id)));
-    } catch {}
-  }, [trip.id]);
-
-  function choose(folder: Folder | null) {
-    setMineId(folder?.id ?? null);
-    setMissing(false);
-    try {
-      if (folder) localStorage.setItem(folderKey(trip.id), folder.id);
-      else localStorage.removeItem(folderKey(trip.id));
-    } catch {}
-  }
+  useEffect(() => setMissing(false), [trip.id, mine?.id]);
 
   function hasFolder() {
     if (mine) return true;
     setMissing(true);
     chooser.current?.scrollIntoView({ block: "center" });
-    chooser.current?.querySelector<HTMLElement>("button, input")?.focus({ preventScroll: true });
+    chooser.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
     return false;
   }
 
@@ -60,20 +47,26 @@ export function UploadPanel({ trip, uploads, onCreated }: { trip: Trip; uploads:
     <div className="grid max-w-3xl gap-6">
       <div ref={chooser}>
         {mine ? (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <p className="flex min-w-0 items-center gap-2.5 text-lg"><FolderHeart size={22} className="shrink-0 text-forest" aria-hidden /><span className="min-w-0 break-words">Your folder: <strong>{mine.name}</strong></span></p>
-            <button type="button" onClick={() => choose(null)} className="btn px-3 text-forest hover:bg-moss">Change</button>
-          </div>
+          <>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <p className="flex min-w-0 items-center gap-2.5 text-lg"><FolderHeart size={22} className="shrink-0 text-forest" aria-hidden /><span className="min-w-0 break-words">Uploading to: <strong>{mine.name}</strong></span></p>
+              <button type="button" onClick={onOpenFolders} className="btn px-3 text-forest hover:bg-moss md:hidden">Change</button>
+            </div>
+            <p className="mt-1 hidden text-muted md:block">Not your folder? Choose another one on the left.</p>
+          </>
         ) : (
-          <FolderChooser
-            trip={trip}
-            missing={missing}
-            onChoose={choose}
-            onCreated={(folder) => {
-              onCreated(trip.id, folder);
-              choose(folder);
-            }}
-          />
+          <section aria-labelledby="folder-title" className={`rounded-lg border bg-surface px-5 py-5 sm:px-8 sm:py-6 ${missing ? "border-clay" : "border-line"}`}>
+            <h2 id="folder-title" className="text-xl font-bold tracking-tight">
+              {hasPeople ? <>Create a folder or choose yours<span className="hidden md:inline"> on the left</span></> : "Create your folder"}
+            </h2>
+            <p role={missing ? "alert" : undefined} className={`mt-1 ${missing ? "font-semibold text-clay" : "text-muted"}`}>
+              {missing ? "You need a folder before you can add photos." : "Then start uploading. Everything you add goes into that folder."}
+            </p>
+            <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+              <button type="button" onClick={onCreate} className="btn bg-forest text-white hover:bg-forest-deep"><FolderPlus size={19} aria-hidden /> Create my folder</button>
+              {hasPeople && <button type="button" onClick={onOpenFolders} className="btn border border-line bg-surface hover:bg-moss md:hidden"><FolderOpen size={19} aria-hidden /> Choose my folder</button>}
+            </div>
+          </section>
         )}
       </div>
 
@@ -113,63 +106,6 @@ export function UploadPanel({ trip, uploads, onCreated }: { trip: Trip; uploads:
         </div>
       </details>
     </div>
-  );
-}
-
-function FolderChooser({ trip, missing, onChoose, onCreated }: { trip: Trip; missing: boolean; onChoose: (folder: Folder) => void; onCreated: (folder: Folder) => void }) {
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function create(event: React.FormEvent) {
-    event.preventDefault();
-    if (!name.trim()) return setError("Enter your name first.");
-    setBusy(true);
-    setError(null);
-    try {
-      const { folder } = await api<{ folder: Folder }>("folders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tripId: trip.id, name }),
-      });
-      onCreated(folder);
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "The folder could not be created.");
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section aria-labelledby="folder-title" className={`rounded-lg border bg-surface px-5 py-5 sm:px-8 sm:py-6 ${missing ? "border-clay" : "border-line"}`}>
-      <h2 id="folder-title" className="text-xl font-bold tracking-tight">Choose your folder</h2>
-      <p role={missing ? "alert" : undefined} className={`mt-1 ${missing ? "font-semibold text-clay" : "text-muted"}`}>
-        {missing ? "Choose or create your folder first, then add your photos." : "Everything you add goes into the folder with your name."}
-      </p>
-      {trip.people.length > 0 && (
-        <ul className="mt-4 flex flex-wrap gap-2">
-          {trip.people.map((person) => (
-            <li key={person.id} className="min-w-0"><button type="button" onClick={() => onChoose(person)} className="btn max-w-full border border-line bg-sand px-4 hover:bg-moss"><span className="truncate">{person.name}</span></button></li>
-          ))}
-        </ul>
-      )}
-      <form onSubmit={create} className="mt-5">
-        <label htmlFor="folder-name" className="mb-1.5 block font-semibold">{trip.people.length ? "Not in the list? Enter your name" : "Your name"}</label>
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <input
-            id="folder-name"
-            value={name}
-            maxLength={40}
-            autoComplete="name"
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? "folder-error" : undefined}
-            onChange={(e) => { setName(e.target.value); setError(null); }}
-            className={`h-12 w-full rounded-md border bg-white px-3.5 text-base sm:max-w-72 ${error ? "border-clay" : "border-line"}`}
-          />
-          <button type="submit" disabled={busy} className="btn h-12 bg-forest text-white hover:bg-forest-deep disabled:opacity-60"><FolderPlus size={19} aria-hidden /> {busy ? "Creating" : "Create my folder"}</button>
-        </div>
-        {error && <p id="folder-error" role="alert" className="mt-1.5 text-sm font-semibold text-clay">{error}</p>}
-      </form>
-    </section>
   );
 }
 

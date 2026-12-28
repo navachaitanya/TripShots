@@ -63,7 +63,24 @@ const read = async (req) => { const parts = []; for await (const c of req) parts
 createServer(async (req, res) => {
   const url = new URL(req.url, BASE);
   const send = (status, body, headers = {}) => res.writeHead(status, { "Content-Type": "application/json", ...headers }).end(body === null ? undefined : JSON.stringify(body));
-  if (url.pathname === "/token") return send(200, { access_token: "mock", expires_in: 3600 });
+  if (url.pathname === "/authorize") {
+    // A pretend sign-in page: choose who you are.
+    const accounts = [["owner@example.test", "Demo Owner"], ["asha@example.test", "Asha"], ["ravi@example.test", "Ravi Kumar"]];
+    const links = accounts.map(([email, name]) => {
+      const back = new URL(url.searchParams.get("redirect_uri"));
+      if (back.hostname !== "localhost") return "";
+      back.searchParams.set("state", url.searchParams.get("state"));
+      back.searchParams.set("code", Buffer.from(JSON.stringify({ email, name, nonce: url.searchParams.get("nonce"), aud: url.searchParams.get("client_id") })).toString("base64url"));
+      return `<p><a href="${back.href.replaceAll("&", "&amp;")}">${name} (${email})</a></p>`;
+    });
+    return res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(`<!doctype html><title>Demo sign-in</title><h1>TripShots demo sign-in</h1><p>This is not Google. Choose a pretend account:</p>${links.join("")}`);
+  }
+  if (url.pathname === "/token") {
+    const form = new URLSearchParams((await read(req)).toString());
+    if (form.get("grant_type") !== "authorization_code") return send(200, { access_token: "mock", expires_in: 3600 });
+    const claims = { iss: "https://accounts.google.com", exp: Date.now() / 1000 + 600, email_verified: true, ...JSON.parse(Buffer.from(form.get("code"), "base64url").toString()) };
+    return send(200, { id_token: `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.x` });
+  }
   if (url.pathname.startsWith("/session/")) {
     const s = sessions.get(url.pathname.split("/")[2]);
     const body = await read(req);

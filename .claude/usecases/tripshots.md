@@ -39,5 +39,8 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
 - Setup and deployment steps: `deploy/SETUP.md`.
 - Deployment: Docker Compose (`compose.yaml`), with `setup-deploy-run.sh` on the server for first setup and
   updates. GitHub Actions tests and can deploy. `compose.demo.yaml` runs with a simulated Drive.
-- Folders: main folder > trip > one folder per person. Friends create their own on the upload page, or the owner
+- Folders: main folder > trip > one folder per person. Friends create their own or choose it in the sidebar (on the Upload tab a name there is the upload folder), or the owner
   creates them in Drive. Uploads only go into a person's folder. The gallery shows everyone, or one person.
+- Access (built 2026-12-28, all off until the owner turns them on at /TripShots/admin): shared passcode, Google
+  sign-in with roles (viewer, uploader, admin), Turnstile, and a switch that closes uploads. Admin password is
+  ADMIN_PASSWORD in .env.local. Signed links let TVs load files while the site is protected.

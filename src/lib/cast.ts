@@ -79,7 +79,7 @@ export async function castItem(item: Item): Promise<void> {
   if (!current) return;
   const media = window.chrome.cast.media;
   const video = item.kind === "video";
-  const url = new URL(video ? mediaUrl(item.id) : previewUrl(item.id, 2048), location.origin).href;
+  const url = new URL(video ? `${mediaUrl(item.id)}?t=${item.ticket}` : `${previewUrl(item.id, 2048)}&t=${item.ticket}`, location.origin).href;
   const type = !video ? "image/jpeg" : item.mimeType === "video/quicktime" ? "video/mp4" : item.mimeType;
   const info = new media.MediaInfo(url, type);
   info.metadata = video ? new media.GenericMediaMetadata() : new media.PhotoMediaMetadata();
