@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Dialog } from "radix-ui";
-import { CheckSquare, Download, Folder as FolderIcon, FolderPlus, Images, LayoutGrid, List, LogIn, LogOut, Menu, Play, RefreshCw, Upload as UploadIcon, X } from "lucide-react";
+import { CheckSquare, Download, Film, Folder as FolderIcon, FolderPlus, Image as ImageIcon, Images, LayoutGrid, List, LogIn, LogOut, Menu, Play, RefreshCw, Upload as UploadIcon, X } from "lucide-react";
 import { api, ApiError, formatSize, mediaUrl } from "@/lib/client";
+import { useActivity } from "@/lib/activity";
 import { onUploaded, useUploads } from "@/lib/uploads";
-import type { Folder, Item, ItemPage, Session, Trip } from "@/lib/types";
+import type { Count, Counts, Folder, Item, ItemPage, Session, Social, Trip } from "@/lib/types";
 import { Loader, Logo } from "./brand";
 import { CreateFolder } from "./create-folder";
 import { DownloadDialog, type DownloadRequest } from "./download-dialog";
@@ -32,9 +33,20 @@ export function TripShots() {
   const [view, setView] = useState<View>("gallery");
   const [menuOpen, setMenuOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [counts, setCounts] = useState<Counts | null>(null);
   /** The folder this device uploads to, remembered for each trip. */
   const [mineId, setMineId] = useState<string | null>(null);
   const uploads = useUploads();
+
+  // The numbers are an extra: the page works without them, so a failure stays silent.
+  const loadCounts = useCallback(() => {
+    api<{ counts: Counts }>("counts").then((result) => setCounts(result.counts), () => {});
+  }, []);
+  useEffect(() => onUploaded((id, item) => setCounts((old) => {
+    if (!old) return old;
+    const { photos, videos } = old[id] ?? { photos: 0, videos: 0 };
+    return { ...old, [id]: item.kind === "video" ? { photos, videos: videos + 1 } : { photos: photos + 1, videos } };
+  })), []);
 
   const load = useCallback(async () => {
     setError(null);
@@ -45,6 +57,7 @@ export function TripShots() {
       setSession(visitor);
       if (!visitor.role) return;
       restoreAddress();
+      loadCounts();
       const [result] = await Promise.all([api<{ trips: Trip[] }>("folders"), loader]);
       const query = new URLSearchParams(location.search);
       const wanted = result.trips.find((t) => t.id === query.get("trip")) ?? result.trips[0];
@@ -55,7 +68,7 @@ export function TripShots() {
     } catch (cause) {
       setError(cause instanceof ApiError ? cause : new ApiError(0, "unknown", "Something went wrong."));
     }
-  }, []);
+  }, [loadCounts]);
 
   useEffect(() => void load(), [load]);
 
@@ -66,10 +79,15 @@ export function TripShots() {
     } catch {}
   }, [tripId]);
 
+  const left = uploads.filter((u) => u.status !== "failed" && !isFinished(u)).length;
+  const myFolder = trips?.find((t) => t.id === tripId)?.people.find((p) => p.id === mineId)?.id ?? null;
+  useActivity(Boolean(trips && session?.role), view, myFolder, left);
+
   /** Picks up folders that others have created since the page was opened. */
   const refreshTrips = useCallback(() => {
     api<{ trips: Trip[] }>("folders").then((result) => setTrips(result.trips), () => {});
-  }, []);
+    loadCounts();
+  }, [loadCounts]);
 
   function addPerson(id: string, folder: Folder) {
     setTrips((old) => old && old.map((t) => (t.id !== id || t.people.some((p) => p.id === folder.id) ? t : { ...t, people: [...t.people, folder].sort((a, b) => a.name.localeCompare(b.name)) })));
@@ -120,6 +138,7 @@ export function TripShots() {
     <TripList
       trips={trips}
       trip={tripId}
+      counts={counts}
       current={view === "upload" ? (mine?.id ?? null) : (person?.id ?? "all")}
       // While uploading, a name in the list is the folder to upload to.
       onPick={(t, p) => (view === "upload" && p ? uploadTo(t, p) : show(t, p, p ? "gallery" : view))}
@@ -148,7 +167,7 @@ export function TripShots() {
   const busy = uploads.some((u) => u.status !== "failed" && !isFinished(u));
 
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[272px_1fr]">
+    <div className="min-h-dvh md:grid md:grid-cols-[296px_1fr]">
       <aside className="sticky top-0 hidden h-dvh flex-col gap-8 overflow-y-auto border-r border-line px-4 py-6 md:flex">
         <div className="px-2"><Logo /></div>
         {tripList}
@@ -197,7 +216,7 @@ export function TripShots() {
             {view === "gallery"
               ? (
                 <>
-                  {trip.people.length > 0 && <PeopleBar trip={trip} current={personId} onPick={(id) => show(trip.id, id, "gallery")} />}
+                  {trip.people.length > 0 && <PeopleBar trip={trip} counts={counts} current={personId} onPick={(id) => show(trip.id, id, "gallery")} />}
                   <TripGallery key={person?.id ?? trip.id} trip={trip} person={person} onUpload={canUpload ? () => show(trip.id, null, "upload") : null} onRefresh={refreshTrips} />
                 </>
               )
@@ -238,10 +257,27 @@ export function TripShots() {
   );
 }
 
-type TripListProps = { trips: Trip[]; trip: string | null; current: string | null; onPick: (trip: string, person: string | null) => void; onAll: (trip: string) => void; onCreate: (() => void) | null };
+const NONE: Count = { photos: 0, videos: 0 };
+
+/** Everything in a trip, including files that are not in a person's folder. */
+const inTrip = (trip: Trip, counts: Counts) =>
+  [trip, ...trip.people].reduce((sum, { id }) => ({ photos: sum.photos + (counts[id]?.photos ?? 0), videos: sum.videos + (counts[id]?.videos ?? 0) }), NONE);
+
+function Tally({ count, muted = true }: { count: Count | null; muted?: boolean }) {
+  if (!count) return null;
+  const { photos, videos } = count;
+  return (
+    <span className={`flex shrink-0 items-center gap-2.5 text-sm font-normal tabular-nums ${muted ? "text-muted" : ""}`}>
+      <span className="flex items-center gap-1"><ImageIcon size={14} aria-hidden />{photos.toLocaleString()}<span className="sr-only"> {photos === 1 ? "photo" : "photos"}</span></span>
+      <span className="flex items-center gap-1"><Film size={14} aria-hidden />{videos.toLocaleString()}<span className="sr-only"> {videos === 1 ? "video" : "videos"}</span></span>
+    </span>
+  );
+}
+
+type TripListProps = { trips: Trip[]; counts: Counts | null; trip: string | null; current: string | null; onPick: (trip: string, person: string | null) => void; onAll: (trip: string) => void; onCreate: (() => void) | null };
 
 /** `current` is a person's folder, "all" for everyone's photos, or null when no folder is chosen yet. */
-function TripList({ trips, trip, current, onPick, onAll, onCreate }: TripListProps) {
+function TripList({ trips, counts, trip, current, onPick, onAll, onCreate }: TripListProps) {
   return (
     <nav aria-label="Trips">
       <ul className="route grid gap-1">
@@ -259,7 +295,7 @@ function TripList({ trips, trip, current, onPick, onAll, onCreate }: TripListPro
                     <li>
                       <button type="button" aria-current={current === "all" ? "page" : undefined} onClick={() => onAll(t.id)} className={`flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[15px] ${current === "all" ? "bg-moss font-semibold text-forest-deep" : "hover:bg-[#ebe4d4]"}`}>
                         <Images size={17} className="shrink-0 text-muted" aria-hidden />
-                        All photos and videos
+                        <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2">All photos and videos <Tally count={counts && inTrip(t, counts)} /></span>
                       </button>
                     </li>
                   )}
@@ -267,7 +303,7 @@ function TripList({ trips, trip, current, onPick, onAll, onCreate }: TripListPro
                     <li key={p.id}>
                       <button type="button" aria-current={p.id === current ? "page" : undefined} onClick={() => onPick(t.id, p.id)} className={`flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[15px] ${p.id === current ? "bg-moss font-semibold text-forest-deep" : "hover:bg-[#ebe4d4]"}`}>
                         <FolderIcon size={17} className="shrink-0 text-muted" aria-hidden />
-                        <span className="min-w-0 break-words">{p.name}</span>
+                        <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2"><span className="min-w-0 break-words">{p.name}</span> <Tally count={counts && (counts[p.id] ?? NONE)} /></span>
                       </button>
                     </li>
                   ))}
@@ -290,13 +326,13 @@ function TripList({ trips, trip, current, onPick, onAll, onCreate }: TripListPro
 }
 
 /** On phones the sidebar is hidden, so people can also be picked above the gallery. */
-function PeopleBar({ trip, current, onPick }: { trip: Trip; current: string | null; onPick: (id: string | null) => void }) {
+function PeopleBar({ trip, counts, current, onPick }: { trip: Trip; counts: Counts | null; current: string | null; onPick: (id: string | null) => void }) {
   const options: { id: string | null; name: string }[] = [{ id: null, name: "All photos and videos" }, ...trip.people];
   return (
-    <ul className="-mx-4 mb-5 flex gap-2 overflow-x-auto px-4 py-1 md:hidden" aria-label="Show photos of">
+    <ul className="relative -mx-4 mb-5 flex gap-2 overflow-x-auto px-4 py-1 md:hidden" aria-label="Show photos of">
       {options.map(({ id, name }) => (
         <li key={id ?? "all"} className="shrink-0">
-          <button type="button" aria-pressed={id === current} onClick={() => onPick(id)} className={`btn max-w-52 border px-4 ${id === current ? "border-forest bg-forest text-white" : "border-line bg-surface"}`}><span className="truncate">{name}</span></button>
+          <button type="button" aria-pressed={id === current} onClick={() => onPick(id)} className={`btn max-w-72 border px-4 ${id === current ? "border-forest bg-forest text-white" : "border-line bg-surface"}`}><span className="truncate">{name}</span><Tally count={counts && (id ? (counts[id] ?? NONE) : inTrip(trip, counts))} muted={id !== current} /></button>
         </li>
       ))}
     </ul>
@@ -331,6 +367,8 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
     ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
     return next;
   });
+
+  const setSocial = useCallback((id: string, social: Social) => setItems((old) => old && old.map((i) => (i.id === id ? { ...i, social } : i))), []);
 
   const sentinel = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
@@ -429,7 +467,7 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
       <div ref={sentinel} />
       {loadingMore && next && <p role="status" className="py-8 text-center text-muted">Loading more</p>}
       {problem}
-      {open && index >= 0 && <Viewer items={items} index={index} autoPlay={open.play} onIndex={(i) => setOpen({ ...open, id: items[i].id })} onClose={() => setOpen(null)} />}
+      {open && index >= 0 && <Viewer items={items} index={index} autoPlay={open.play} onIndex={(i) => setOpen({ ...open, id: items[i].id })} onClose={() => setOpen(null)} onSocial={setSocial} />}
     </>
   );
 }

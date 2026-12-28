@@ -25,6 +25,7 @@ const sections = (open: boolean): { title: string; text: string[] }[] => [
     title: "Where it is kept and who can see it",
     text: [
       "Files are kept in the Google Drive of the person who runs this site. That person can see, download and delete them.",
+      "If a browser cannot play a video, the server makes a copy it can play and keeps it for the next viewer. Copies that are not watched are replaced over time.",
       open ? OPEN : PROTECTED,
     ],
   },
@@ -34,6 +35,13 @@ const sections = (open: boolean): { title: string; text: string[] }[] => [
       "If a passcode is used, your browser keeps a cookie so you do not have to enter it again. If you sign in with Google, TripShots receives your name and email address and keeps them, with the time you last signed in, so the owner can decide who gets in. It gets no access to your Google Drive, photos or other data.",
       "When you sign in, TripShots also keeps when you signed in, when you were last active, the kind of device and browser, and the folder you upload to. The owner can see this and sign a device out. It is deleted after 180 days without activity.",
       "A security check by Cloudflare Turnstile may run on the passcode page. Cloudflare then receives technical details about your browser to tell people from automated programs.",
+    ],
+  },
+  {
+    title: "Views and reactions",
+    text: [
+      "A cookie with a random number lets TripShots count each browser once. It keeps which photos and videos that browser opened, your reactions, the kind of device, the folder you upload to, and when you visited. Everyone sees the number of views and reactions. Only the owner sees who is visiting or uploading.",
+      "Visits are deleted 180 days after the last one. The numbers under the photos stay.",
     ],
   },
   {

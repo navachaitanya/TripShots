@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { LogOut, Trash2, UserPlus } from "lucide-react";
 import { formatSize } from "@/lib/client";
-import type { AdminStats, AdminView, MemberRole, PersonStats, SignedIn } from "@/lib/types";
+import type { AdminStats, AdminView, MemberRole, PersonStats, SignedIn, VisitorsView } from "@/lib/types";
 import { field, ROLE_NAMES, send, when, type Change } from "./admin-parts";
 
 const count = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
@@ -24,6 +24,44 @@ export function Totals({ stats }: { stats: AdminStats }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+export function RightNow({ visitors: v }: { visitors: VisitorsView }) {
+  const rows = [["On the site", v.online, null], ["Viewing", v.viewing, null], ["Uploading", v.uploading, v.left ? `${count(v.left, "file")} to go` : null]] as const;
+  return (
+    <section aria-labelledby="right-now" className="mb-10">
+      <h2 id="right-now" className="mb-4 text-xl font-bold tracking-tight">Right now</h2>
+      <dl className="grid grid-cols-3 divide-x divide-line rounded-lg border border-line bg-surface">
+        {rows.map(([label, n, extra]) => (
+          <div key={label} className="px-3 py-4 sm:px-5">
+            <dt className="text-[15px] font-medium text-muted">{label}</dt>
+            <dd className="mt-1 text-3xl font-bold tabular-nums tracking-tight">{n.toLocaleString()}{extra && <span className="block text-sm font-normal tracking-normal text-muted">{extra}</span>}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+export function Visitors({ visitors }: { visitors: VisitorsView }) {
+  if (!visitors.visitors.length) return <p className="mt-4 text-muted">Nobody has opened the site since visits are counted.</p>;
+  const DOING = { viewing: "Viewing now", uploading: "Uploading now", online: "On the site now" };
+  return (
+    <ul className="mt-4 divide-y divide-line rounded-lg border border-line bg-surface">
+      {visitors.visitors.map((v) => (
+        <li key={v.key} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5 px-4 py-3">
+          <div className="min-w-0">
+            <p className="break-words font-medium">{v.name ?? "Visitor without a folder"}{v.own && <span className="font-normal text-muted"> (this device)</span>}</p>
+            <p className="text-sm text-muted">{v.device} · first visit {when(v.firstSeenAt)}</p>
+          </div>
+          <div className="text-sm text-muted sm:text-right">
+            <p>{v.doing ? <span className="font-semibold text-forest">{DOING[v.doing]}{v.left > 0 && `, ${count(v.left, "file")} to go`}</span> : `Last visit ${when(v.lastSeenAt)}`}</p>
+            <p>{count(v.viewed, "file")} viewed, {count(v.reacted, "reaction")}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 

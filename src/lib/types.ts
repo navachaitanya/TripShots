@@ -12,8 +12,37 @@ export type Item = {
   uploadedAt: string;
   /** The person whose folder holds the file. null when it was put straight in the trip folder in Google Drive */
   uploader: string | null;
+  /** Views and reactions. Missing on files that were just uploaded */
+  social?: Social;
   /** Lets a TV load this file for some hours without signing in. */
   ticket: string;
+};
+
+export const REACTIONS = ["like", "heart", "celebrate", "smile", "laugh", "wow"] as const;
+export type Reaction = (typeof REACTIONS)[number];
+/** `mine` is the reaction this browser gave. */
+export type Social = { views: number; reactions: Partial<Record<Reaction, number>>; mine: Reaction | null };
+
+export type PlayableState = { state: "waiting" | "working" | "ready" | "failed"; percent: number };
+
+export type VisitorsView = {
+  online: number;
+  viewing: number;
+  uploading: number;
+  /** Files still to be uploaded by everyone together */
+  left: number;
+  visitors: {
+    key: string;
+    name: string | null;
+    device: string;
+    firstSeenAt: string;
+    lastSeenAt: string;
+    own: boolean;
+    doing: "viewing" | "uploading" | "online" | null;
+    left: number;
+    viewed: number;
+    reacted: number;
+  }[];
 };
 
 export type Role = "viewer" | "uploader" | "admin";
@@ -45,6 +74,10 @@ export type AdminView = {
   google: { enabled: boolean; ready: boolean; newAccounts: NewAccountRole; redirectUri: string | null };
   members: { email: string; name: string; role: MemberRole; lastSignIn: string | null }[];
 };
+
+export type Count = { photos: number; videos: number };
+/** By folder id. Empty folders are left out. */
+export type Counts = Record<string, Count>;
 
 /** ZIP files that are ready to be downloaded */
 export type DownloadPlan = { id: string; parts: { files: number; bytes: number }[] };

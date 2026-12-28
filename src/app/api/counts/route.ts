@@ -1,0 +1,17 @@
+import type { NextRequest } from "next/server";
+import { requireRole } from "@/lib/access";
+import { listStoredFiles } from "@/lib/drive";
+import { json, respond } from "@/lib/http";
+import type { Counts } from "@/lib/types";
+
+/** The number of photos and videos directly in each folder. */
+export const GET = (req: NextRequest) =>
+  respond(async () => {
+    await requireRole(req, "viewer");
+    const counts: Counts = {};
+    for (const { folderId, video } of (await listStoredFiles(false)).files) {
+      const folder = (counts[folderId] ??= { photos: 0, videos: 0 });
+      folder[video ? "videos" : "photos"]++;
+    }
+    return json({ counts });
+  });

@@ -1,8 +1,9 @@
 import "server-only";
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { DriveError } from "./drive";
+import { DATA_DIR, writeData } from "./store";
 import type { MemberRole, NewAccountRole, PasscodeRole } from "./types";
 
 export type Member = { email: string; name: string; role: MemberRole; lastSignIn: string | null };
@@ -26,7 +27,6 @@ const DEFAULTS: Settings = {
   members: [],
 };
 
-export const DATA_DIR = process.env.DATA_DIR ?? join(process.cwd(), "data");
 const FILE = join(DATA_DIR, "settings.json");
 
 // Routes can be bundled separately, so what they must share lives on globalThis.
@@ -57,10 +57,7 @@ export function changeSettings(change: (draft: Settings) => void | Promise<void>
     const draft = structuredClone(await readSettings());
     await change(draft);
     try {
-      await mkdir(DATA_DIR, { recursive: true });
-      const temporary = `${FILE}.${randomBytes(4).toString("hex")}`;
-      await writeFile(temporary, JSON.stringify(draft, null, 2), { mode: 0o600 });
-      await rename(temporary, FILE);
+      await writeData("settings.json", JSON.stringify(draft, null, 2));
     } catch (error) {
       console.error("The settings file cannot be written:", error);
       throw new DriveError(500, "settings", "The change could not be saved, so nothing has changed. Check the server log.");

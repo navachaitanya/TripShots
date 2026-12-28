@@ -3,15 +3,16 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Dialog, Switch } from "radix-ui";
-import { ChevronRight, CircleUser, Images, KeyRound, LayoutDashboard, LogOut, Menu, MonitorSmartphone, RefreshCw, Upload, Users, X } from "lucide-react";
+import { ChevronRight, CircleUser, Eye, Images, KeyRound, LayoutDashboard, LogOut, Menu, MonitorSmartphone, RefreshCw, Upload, Users, X } from "lucide-react";
 import { api, ApiError } from "@/lib/client";
-import type { AdminStats, AdminView, Session, SignedIn } from "@/lib/types";
-import { Accounts, SignedInNow, Totals, UploadsByPerson } from "./admin-people";
+import type { AdminStats, AdminView, Session, SignedIn, VisitorsView } from "@/lib/types";
+import { Accounts, SignedInNow, RightNow, Totals, UploadsByPerson, Visitors } from "./admin-people";
 import { field, messageOf, ROLE_NAMES, send, when } from "./admin-parts";
 import { Loader, Logo } from "./brand";
 
 const SECTIONS = [
   { id: "overview", label: "Overview", Icon: LayoutDashboard },
+  { id: "visitors", label: "Visitors", Icon: Eye },
   { id: "uploads", label: "Uploads", Icon: Upload },
   { id: "users", label: "Users", Icon: Users },
   { id: "logins", label: "Logged in", Icon: MonitorSmartphone },
@@ -27,6 +28,7 @@ export function Admin() {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
   const [sessions, setSessions] = useState<SignedIn[]>([]);
+  const [visitors, setVisitors] = useState<VisitorsView | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [section, setSection] = useState<Section>("overview");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -42,6 +44,17 @@ export function Admin() {
       setStatsError(messageOf(cause));
     }
   }, []);
+
+  const loadVisitors = useCallback(() => {
+    api<VisitorsView>("admin/visitors").then(setVisitors, () => {});
+  }, []);
+  // Keeps "right now" up to date while the page is open.
+  useEffect(() => {
+    if (state !== "ready") return;
+    loadVisitors();
+    const timer = setInterval(() => document.visibilityState === "visible" && loadVisitors(), 15_000);
+    return () => clearInterval(timer);
+  }, [state, loadVisitors]);
 
   const load = useCallback(async () => {
     try {
@@ -71,6 +84,7 @@ export function Admin() {
   async function refresh() {
     setRefreshing(true);
     setError(null);
+    loadVisitors();
     if (await load()) await loadStats(true);
     setRefreshing(false);
   }
@@ -142,6 +156,7 @@ export function Admin() {
                 <Icon size={19} className={`shrink-0 ${id === section ? "text-forest" : "text-muted"}`} aria-hidden />
                 <span className="flex-1">{label}</span>
                 {id === "users" && waiting > 0 && <span className="text-sm font-semibold text-ochre">{waiting} waiting</span>}
+                {id === "visitors" && visitors && visitors.online > 0 && <span className="text-sm font-semibold tabular-nums text-forest">{visitors.online} now</span>}
                 {id === "logins" && <span className="text-sm tabular-nums text-muted">{sessions.length}</span>}
               </button>
             </li>
@@ -208,6 +223,8 @@ export function Admin() {
 
         {section === "overview" && (
           <>
+            {visitors && <RightNow visitors={visitors} />}
+            <h2 className="mb-4 text-xl font-bold tracking-tight">In Google Drive</h2>
             {stats && !statsError ? (
               <>
                 <Totals stats={stats} />
@@ -231,6 +248,15 @@ export function Admin() {
                 </li>
               ))}
             </ul>
+          </>
+        )}
+
+        {section === "visitors" && visitors && (
+          <>
+            <RightNow visitors={visitors} />
+            <h2 className="text-xl font-bold tracking-tight">Everyone who has visited</h2>
+            <Visitors visitors={visitors} />
+            <p className="mt-2 max-w-prose text-sm text-muted">One row is one browser, so a friend with a phone and a laptop appears twice. The name is the folder they upload to. This updates by itself.</p>
           </>
         )}
 

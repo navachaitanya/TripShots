@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Check, CircleAlert, Copy, Film, FolderHeart, FolderOpen, FolderPlus, Image as ImageIcon, Images, RotateCw } from "lucide-react";
 import { formatDay, formatSize, formatTime } from "@/lib/client";
 import { addFiles, clearFinished, retryFailed, type Upload } from "@/lib/uploads";
@@ -21,6 +21,8 @@ export function UploadPanel({ trip, mine, uploads, onCreate, onOpenFolders }: Pa
   const filesInput = useRef<HTMLInputElement>(null);
   const queue = useRef<HTMLDivElement>(null);
   const hasPeople = trip.people.length > 0;
+  const [android, setAndroid] = useState(false);
+  useEffect(() => setAndroid(/Android/.test(navigator.userAgent)), []);
 
   useEffect(() => setMissing(false), [trip.id, mine?.id]);
 
@@ -89,6 +91,11 @@ export function UploadPanel({ trip, mine, uploads, onCreate, onOpenFolders }: Pa
             <FolderOpen size={19} aria-hidden /> Browse files
           </button>
         </div>
+        {android && (
+          <p className="mt-4 max-w-prose text-[15px] text-muted">
+            <strong className="text-ink">More than 100 files?</strong> Android&apos;s photo picker stops at 100. Use Browse files to select more at once, or choose the next 100 while the first ones upload.
+          </p>
+        )}
         {/* Reset the value so the same file can be chosen again. */}
         <input ref={mediaInput} type="file" multiple accept={ACCEPT} className="sr-only" tabIndex={-1} aria-label="Photos and videos" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
         <input ref={filesInput} type="file" multiple className="sr-only" tabIndex={-1} aria-label="Files" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
@@ -152,7 +159,8 @@ function UploadList({ uploads }: { uploads: Upload[] }) {
   );
 }
 
-function UploadRow({ upload: u }: { upload: Upload }) {
+/** Only the rows that change are drawn again, which matters with hundreds of files. */
+const UploadRow = memo(function UploadRow({ upload: u }: { upload: Upload }) {
   const type = mediaType(u.file.name, u.file.type);
   const Icon = type?.startsWith("video/") ? Film : ImageIcon;
   const percent = percentOf(u.sent, u.file.size, isFinished(u));
@@ -185,4 +193,4 @@ function UploadRow({ upload: u }: { upload: Upload }) {
       </div>
     </li>
   );
-}
+});

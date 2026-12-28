@@ -256,7 +256,8 @@ export async function listFolderFiles(folders: string[]): Promise<DriveFile[]> {
   return files;
 }
 
-export type StoredFile = { folderId: string; video: boolean; size: number; uploadedAt: string };
+export type StoredFile = { id: string; folderId: string; video: boolean; size: number; uploadedAt: string };
+const toStored = (f: DriveFile): StoredFile => ({ id: f.id, folderId: f.parents![0], video: f.mimeType.startsWith("video/"), size: Number(f.size ?? 0), uploadedAt: f.createdTime });
 type Stored = { at: number; trips: Trip[]; files: StoredFile[] };
 let storedCache: Stored | null = null;
 let storedPending: Promise<Stored> | null = null;
@@ -267,7 +268,7 @@ export async function listStoredFiles(fresh: boolean): Promise<Stored> {
   storedPending ??= (async () => {
     const trips = await listTrips(3_000);
     const folders = trips.flatMap((t) => [t.id, ...t.people.map((p) => p.id)]);
-    const files = (await listFolderFiles(folders)).map((f) => ({ folderId: f.parents![0], video: f.mimeType.startsWith("video/"), size: Number(f.size ?? 0), uploadedAt: f.createdTime }));
+    const files = (await listFolderFiles(folders)).map(toStored);
     return (storedCache = { at: Date.now(), trips, files });
   })().finally(() => {
     storedPending = null;
@@ -374,6 +375,8 @@ export async function putChunk(uri: string, contentRange: string, chunk: ArrayBu
   if (res.ok) {
     const file: DriveFile = await res.json();
     remember(file);
+    // Counts new uploads at once, without asking Drive for everything again.
+    if (file.parents?.[0] && storedCache && !storedCache.files.some((f) => f.id === file.id)) storedCache.files.push(toStored(file));
     return { done: true, item: toItem(file) };
   }
   const error = await toDriveError(res);

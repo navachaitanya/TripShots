@@ -11,6 +11,8 @@ FROM node:24-slim
 LABEL app=tripshots
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000 DATA_DIR=/data
+# Makes playable copies of videos that a browser does not support.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/.next/standalone ./
 # Holds the settings of the admin page.
 RUN mkdir /data && chown node:node /data

@@ -1,8 +1,8 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DATA_DIR } from "./settings";
+import { DATA_DIR, writeData } from "./store";
 
 export type SignInKind = "guest" | "google" | "owner";
 
@@ -57,10 +57,7 @@ function save(): Promise<void> {
       const extra = [...all.values()].sort((a, b) => a.lastSeenAt.localeCompare(b.lastSeenAt)).slice(0, all.size - MAX_RECORDS);
       extra.forEach((record) => all.delete(record.id));
     }
-    await mkdir(DATA_DIR, { recursive: true });
-    const temporary = `${FILE}.${randomBytes(4).toString("hex")}`;
-    await writeFile(temporary, JSON.stringify([...all.values()]), { mode: 0o600 });
-    await rename(temporary, FILE);
+    await writeData("sessions.json", JSON.stringify([...all.values()]));
   });
   shared.tripshotsSessionWrites = result.catch(() => {});
   return result;

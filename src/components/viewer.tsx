@@ -4,18 +4,23 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "radix-ui";
 import { Airplay, Cast, ChevronLeft, ChevronRight, Download, Pause, Play, X } from "lucide-react";
 import { castItem, useCast } from "@/lib/cast";
-import { formatDay, formatSize, formatTime, mediaUrl, previewUrl } from "@/lib/client";
-import type { Item } from "@/lib/types";
+import { api, ApiError, BASE, formatDay, formatSize, formatTime, mediaUrl, previewUrl } from "@/lib/client";
+import type { Item, PlayableState, Social } from "@/lib/types";
+import { ReactionBar, sendSocial } from "./reactions";
 
 const SLIDE_MS = 5000;
+/** Someone who only swipes past has not looked at it. */
+const VIEW_MS = 1000;
+const counted = new Set<string>();
 const iconButton = "grid size-11 shrink-0 place-items-center rounded-md hover:bg-night-soft disabled:opacity-30";
 
-export function Viewer({ items, index, autoPlay, onIndex, onClose }: {
+export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial }: {
   items: Item[];
   index: number;
   autoPlay: boolean;
   onIndex: (index: number) => void;
   onClose: () => void;
+  onSocial: (id: string, social: Social) => void;
 }) {
   const item = items[index];
   const [playing, setPlaying] = useState(autoPlay);
@@ -41,6 +46,15 @@ export function Viewer({ items, index, autoPlay, onIndex, onClose }: {
   }, [playing, item, loadedId, advance]);
 
   useEffect(() => setNotice(null), [item.id]);
+
+  useEffect(() => {
+    if (counted.has(item.id)) return;
+    const timer = setTimeout(() => {
+      counted.add(item.id);
+      sendSocial(item.id, { view: true }).then((social) => onSocial(item.id, social), () => counted.delete(item.id));
+    }, VIEW_MS);
+    return () => clearTimeout(timer);
+  }, [item.id, onSocial]);
 
   useEffect(() => {
     if (!cast.device) return;
@@ -107,7 +121,8 @@ export function Viewer({ items, index, autoPlay, onIndex, onClose }: {
             <button type="button" className={`${iconButton} absolute right-2 top-1/2 -mt-6 hidden bg-night/70 md:grid`} disabled={!hasNext} onClick={() => go(1)} aria-label="Next"><ChevronRight size={26} /></button>
           </div>
 
-          <div className="px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-2 text-center text-sm text-[#a9b5ab]" aria-live="polite">
+          <div className="px-2 pt-2"><ReactionBar item={item} onSocial={onSocial} /></div>
+          <div className="px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-1 text-center text-sm text-[#a9b5ab]" aria-live="polite">
             {notice ?? (cast.device ? `Showing on ${cast.device}` : <span className="block truncate">{item.name} · {formatSize(item.size)}</span>)}
           </div>
           {/* Fetch the next photo early so moving on feels instant. */}
@@ -125,8 +140,54 @@ function Media({ item, videoRef, autoPlay, onLoaded, onEnded }: {
   onLoaded: () => void;
   onEnded: () => void;
 }) {
-  // Try Drive's preview first, then the original, then explain.
-  const [stage, setStage] = useState<"preview" | "original" | "failed">("preview");
+  // Photos: Drive's preview first, then the original. Videos: the original first, then a copy made by the server.
+  const [stage, setStage] = useState<"preview" | "original" | "preparing" | "copy" | "failed">(item.kind === "video" ? "original" : "preview");
+  const [copy, setCopy] = useState<PlayableState | null>(null);
+
+  useEffect(() => {
+    if (stage !== "preparing") return;
+    let timer: ReturnType<typeof setTimeout>, gone = false, problems = 0;
+    const ask = async () => {
+      try {
+        const next = await api<PlayableState>(`playable/${item.id}`, { method: "POST" });
+        if (gone) return;
+        problems = 0;
+        setCopy(next);
+        if (next.state === "ready") return setStage("copy");
+        if (next.state === "failed") return setStage("failed");
+      } catch (cause) {
+        if (gone) return;
+        if ((cause instanceof ApiError && cause.status >= 400 && cause.status < 500) || ++problems > 5) return setStage("failed");
+      }
+      timer = setTimeout(ask, 1500);
+    };
+    ask();
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, [stage, item.id]);
+
+  // A slideshow does not wait for something that cannot be shown now.
+  const ended = useRef(onEnded);
+  useEffect(() => { ended.current = onEnded; });
+  useEffect(() => {
+    if (!autoPlay || (stage !== "failed" && stage !== "preparing")) return;
+    const timer = setTimeout(() => ended.current(), SLIDE_MS);
+    return () => clearTimeout(timer);
+  }, [autoPlay, stage]);
+
+  if (stage === "preparing") {
+    return (
+      <div className="grid h-full place-content-center justify-items-center gap-4 px-6 text-center">
+        <div role="status" className="max-w-sm">
+          <p className="font-semibold">{copy?.state === "waiting" ? "Waiting to prepare this video" : `Preparing this video${copy?.percent ? `: ${copy.percent}%` : ""}`}</p>
+          <p className="mt-1 text-[#a9b5ab]">This browser cannot play the original format, so TripShots is making a copy it can play. This happens only once.</p>
+        </div>
+        <a className="btn bg-moss text-forest hover:bg-white" href={`${mediaUrl(item.id)}?download`} download={item.name}><Download size={18} aria-hidden /> Download original</a>
+      </div>
+    );
+  }
 
   if (stage === "failed") {
     return (
@@ -139,16 +200,19 @@ function Media({ item, videoRef, autoPlay, onLoaded, onEnded }: {
   if (item.kind === "video") {
     return (
       <video
+        key={stage}
         ref={videoRef}
         // AirPlay hands this address to the TV, which cannot sign in, so it carries its own ticket.
-        src={"webkitShowPlaybackTargetPicker" in HTMLVideoElement.prototype ? `${mediaUrl(item.id)}?t=${item.ticket}` : mediaUrl(item.id)}
+        src={`${stage === "copy" ? `${BASE}/api/playable/${item.id}/file` : mediaUrl(item.id)}${"webkitShowPlaybackTargetPicker" in HTMLVideoElement.prototype ? `?t=${item.ticket}` : ""}`}
         controls
         playsInline
         autoPlay={autoPlay}
         preload="metadata"
         className="absolute inset-0 size-full object-contain"
         onEnded={onEnded}
-        onError={() => setStage("failed")}
+        // Some browsers play only the sound of a format they do not know, without reporting an error.
+        onLoadedMetadata={(e) => { if (stage === "original" && !e.currentTarget.videoWidth) setStage("preparing"); }}
+        onError={() => setStage(stage === "original" ? "preparing" : "failed")}
       />
     );
   }

@@ -46,5 +46,10 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
   ADMIN_USERNAME and ADMIN_PASSWORD in .env.local; only the superadmin manages other admins. Signed links let TVs load files while the site is protected.
 - Bulk download (2026-12-28): a folder, all folders or a selection as ZIP files of about 2 GB each, streamed from
   Drive without storing anything on the server. Files are stored unchanged inside.
+- Views and reactions (2026-12-28): one view and one reaction (like, heart, celebrate, smile, laugh, wow) per browser,
+  in social.json. The admin page shows who is viewing or uploading now.
+- Formats (2026-12-28): the original plays when the browser can; otherwise ffmpeg makes an H.264 MP4 copy on demand,
+  one at a time, kept in /data/videos up to 5 GB. Photos use Drive's previews, so HEIC and RAW show everywhere.
+- Android's photo picker allows 100 files at a time; Browse files has no such limit. TripShots has no limit.
 - Admin panel (2026-12-28): totals and uploads per person (counted in Drive, person = folder name), logins with
   device and last activity (kept in sessions.json, can be ended), users, passcode, Google sign-in.

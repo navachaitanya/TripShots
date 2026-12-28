@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Download, Film, Image as ImageIcon, Play } from "lucide-react";
 import { formatDay, formatSize, formatTime, mediaUrl, previewUrl } from "@/lib/client";
 import type { Item } from "@/lib/types";
+import { SocialLine, socialText } from "./reactions";
 
 export type Layout = "thumbnails" | "list";
 
@@ -35,6 +36,7 @@ export function Gallery({ items, layout, onOpen, selected, onToggle }: { items: 
                     <span className="truncate font-medium">{item.uploader ?? "From Drive"}</span>
                     <time dateTime={item.uploadedAt} className="shrink-0 text-muted">{formatTime(item.uploadedAt)}</time>
                   </span>
+                  <span className="mt-0.5 block px-0.5"><SocialLine item={item} /></span>
                 </button>
               </li>
             ))}
@@ -48,7 +50,7 @@ export function Gallery({ items, layout, onOpen, selected, onToggle }: { items: 
 /** A tile opens the file, or selects it while selecting. */
 function action(item: Item, index: number, { selected, onToggle, onOpen }: Selection & { onOpen: (index: number) => void }) {
   const about = `${item.kind} ${item.name}, added by ${item.uploader ?? "the owner"}`;
-  if (!selected) return { onClick: () => onOpen(index), "aria-label": `Open ${about}` };
+  if (!selected) return { onClick: () => onOpen(index), "aria-label": `Open ${about}, ${socialText(item)}` };
   const on = selected.has(item.id);
   return { onClick: () => onToggle([item.id], !on), "aria-pressed": on, "aria-label": `Select ${about}` };
 }
@@ -66,7 +68,7 @@ function Rows({ entries, onOpen, selected, onToggle }: { entries: { item: Item; 
           <button type="button" {...action(item, index, { selected, onToggle, onOpen })} className="group flex min-w-0 flex-1 items-center gap-3.5 rounded-md p-2.5 text-left hover:bg-moss">
             <span className="w-14 shrink-0"><Thumb item={item} small picked={selected ? selected.has(item.id) : undefined} /></span>
             <span className="grid min-w-0 flex-1 gap-x-6 lg:grid-cols-[minmax(0,1fr)_10rem_5.500rem_5.500rem] lg:items-center">
-              <span className="truncate font-medium">{item.name}</span>
+              <span className="min-w-0"><span className="block truncate font-medium">{item.name}</span><SocialLine item={item} /></span>
               <span className="truncate text-sm text-muted">{item.uploader ?? "From Drive"}<span className="lg:hidden"> · {formatTime(item.uploadedAt)} · {formatSize(item.size)}</span></span>
               <time dateTime={item.uploadedAt} className="hidden text-sm text-muted lg:block">{formatTime(item.uploadedAt)}</time>
               <span className="hidden text-right text-sm tabular-nums text-muted lg:block">{formatSize(item.size)}</span>

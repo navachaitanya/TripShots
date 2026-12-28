@@ -1,0 +1,72 @@
+"use client";
+
+import { Eye } from "lucide-react";
+import { api } from "@/lib/client";
+import { REACTIONS, type Item, type Reaction, type Social } from "@/lib/types";
+
+const LOOK: Record<Reaction, { emoji: string; name: string }> = {
+  like: { emoji: "👍", name: "Like" },
+  heart: { emoji: "❤️", name: "Heart" },
+  celebrate: { emoji: "🎉", name: "Celebrate" },
+  smile: { emoji: "😊", name: "Smile" },
+  laugh: { emoji: "😂", name: "Laugh" },
+  wow: { emoji: "😮", name: "Wow" },
+};
+export const NO_SOCIAL: Social = { views: 0, reactions: {}, mine: null };
+const total = (social: Social) => Object.values(social.reactions).reduce((sum, n) => sum + n, 0);
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+export const sendSocial = (id: string, change: { view: true } | { reaction: Reaction | null }) =>
+  api<Social>(`social/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
+
+export const socialText = (item: Item) => {
+  const social = item.social ?? NO_SOCIAL;
+  return `${plural(social.views, "view")}, ${plural(total(social), "reaction")}`;
+};
+
+/** Views and the most used reactions, for under a photo. */
+export function SocialLine({ item }: { item: Item }) {
+  const social = item.social ?? NO_SOCIAL;
+  const count = total(social);
+  const top = REACTIONS.filter((r) => social.reactions[r]).sort((a, b) => social.reactions[b]! - social.reactions[a]!).slice(0, 3);
+  return (
+    <span className="flex items-center gap-3 text-sm tabular-nums text-muted">
+      <span className="flex items-center gap-1"><Eye size={15} aria-hidden /> {social.views.toLocaleString()}</span>
+      {count > 0 && <span className="flex items-center gap-1"><span aria-hidden>{top.map((r) => LOOK[r].emoji).join("")}</span> {count.toLocaleString()}</span>}
+    </span>
+  );
+}
+
+export function ReactionBar({ item, onSocial }: { item: Item; onSocial: (id: string, social: Social) => void }) {
+  const social = item.social ?? NO_SOCIAL;
+
+  async function react(kind: Reaction) {
+    const next = social.mine === kind ? null : kind;
+    // Shown at once, and put back if it could not be saved.
+    const reactions = { ...social.reactions };
+    if (social.mine) reactions[social.mine] = Math.max(0, (reactions[social.mine] ?? 1) - 1);
+    if (next) reactions[next] = (reactions[next] ?? 0) + 1;
+    onSocial(item.id, { ...social, reactions, mine: next });
+    try {
+      onSocial(item.id, await sendSocial(item.id, { reaction: next }));
+    } catch {
+      onSocial(item.id, social);
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-x-1 text-night-text">
+      <span className="mr-2 flex items-center gap-1.5 text-sm tabular-nums text-[#a9b5ab]"><Eye size={17} aria-hidden /> {social.views.toLocaleString()}<span className="sr-only"> {social.views === 1 ? "view" : "views"}</span></span>
+      <div role="group" aria-label="Reactions" className="flex">
+        {REACTIONS.map((kind) => {
+          const n = social.reactions[kind] ?? 0;
+          return (
+            <button key={kind} type="button" aria-pressed={social.mine === kind} aria-label={`${LOOK[kind].name}, ${n}`} title={LOOK[kind].name} onClick={() => react(kind)} className={`flex h-11 min-w-11 items-center justify-center gap-1 rounded-md px-1.5 text-sm tabular-nums ${social.mine === kind ? "bg-forest" : "hover:bg-night-soft"}`}>
+              <span className="text-xl leading-none" aria-hidden>{LOOK[kind].emoji}</span>{n > 0 && n.toLocaleString()}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

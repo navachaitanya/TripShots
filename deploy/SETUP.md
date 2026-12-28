@@ -164,7 +164,7 @@ With both the passcode and Google sign-in on, either one lets people in.
 **Security check:** in the Cloudflare dashboard, open **Turnstile**, add a widget for your domain, put its keys in
 `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, and run `./setup-deploy-run.sh`.
 
-Settings and the list of logins are kept in the Docker volume `tripshots_data`. Deleting that volume resets them, which opens the site again.
+Settings, the list of logins, views, reactions and playable copies of videos (up to 5 GB) are kept in the Docker volume `tripshots_data`. Deleting that volume resets them, which opens the site again.
 
 ## If something is wrong
 - App log: `docker compose logs --tail 50 app`, run in the project folder.

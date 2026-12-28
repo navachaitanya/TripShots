@@ -2,6 +2,7 @@
 // Usage: node scripts/smoke-test.mjs [address]      Run it against the demo only, because it adds files
 // and switches settings on and off.
 import { createHash, randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { crc32 } from "node:zlib";
 
 const site = process.argv[2] ?? "http://127.0.0.1:3101/TripShots/";
@@ -19,7 +20,7 @@ const request = async (path, init) => {
 const begin = (file) =>
   request("uploads", { method: "POST", body: JSON.stringify({ folderId: mine?.id, type: "", ...file }) });
 const createFolder = (name, tripId = "folder-1") => request("folders", { method: "POST", body: JSON.stringify({ tripId, name }) });
-let mine, shownPlan;
+let mine, shownPlan, converted;
 
 const folders = await request("folders");
 check("trips are listed", folders.body?.trips?.length > 0, folders);
@@ -63,6 +64,9 @@ for (const [name, size] of [[`it's ${run}.HEIC`, 70_001], [`${run}.MOV`, 12 * 10
   check(`${name} is not stored twice`, Boolean((await begin({ name, size })).body.duplicate));
 }
 
+const countOf = async () => (await request("counts")).body?.counts?.[mine.id];
+check("photos and videos are counted per folder", JSON.stringify(await countOf()) === JSON.stringify({ photos: 1, videos: 1 }), await countOf());
+
 // ---- ZIP downloads ----
 
 /** Reads a ZIP file from its directory at the end, like an unpacking program. */
@@ -95,6 +99,7 @@ async function fetchZip(id, part = 1) {
   };
   const dropped = randomBytes(3_000_000);
   const item = await store(`drop-${run}.jpg`, dropped);
+  check("a new upload is counted at once", (await countOf())?.photos === 2, await countOf());
   const folder = (await plan({ folderId: mine.id })).body;
   const zipped = await fetchZip(folder.id);
   const path = (name) => `Coorg Monsoon Weekend/${person}/${name}`;
@@ -143,12 +148,49 @@ function visitor(address = "10.0.0.1") {
 }
 const statuses = async (visit) => {
   const upload = { method: "POST", body: { folderId: mine.id, name: `${run}.jpg`, size: 5 } };
-  const calls = [["folders"], ["items?folder=folder-1"], [`media/${sample.id}`], [`preview/${sample.id}`], ["folders", { method: "POST", body: { tripId: "folder-1", name: person } }], ["uploads", upload], ["uploads"], ["uploads", { method: "PUT" }], ["admin"], ["admin", { method: "PATCH", body: { uploads: true } }], ["admin/members", { method: "PUT", body: { email: "x@example.test", role: "admin" } }]];
+  const calls = [["counts"], ["folders"], ["items?folder=folder-1"], [`media/${sample.id}`], [`preview/${sample.id}`], ["folders", { method: "POST", body: { tripId: "folder-1", name: person } }], ["uploads", upload], ["uploads"], ["uploads", { method: "PUT" }], ["admin"], ["admin", { method: "PATCH", body: { uploads: true } }], ["admin/members", { method: "PUT", body: { email: "x@example.test", role: "admin" } }]];
   const result = [];
   for (const [path, init] of calls) result.push((await visit(path, init)).status);
   return result;
 };
+// ---- Views, reactions, visitors and playable copies ----
+
 const sample = (await request(`items?folder=${mine.id}`)).body.items[0];
+const friend = visitor("10.0.0.21"), other2 = visitor("10.0.0.22");
+const social = (who, body, id = sample.id) => who(`social/${id}`, { method: "POST", body });
+check("views need a visitor cookie", (await social(visitor(), { view: true })).status === 400);
+for (const who of [friend, other2]) await who("session");
+await social(friend, { view: true });
+await social(friend, { view: true });
+check("a browser counts as one view", (await social(other2, { view: true })).body.views === 2);
+await social(friend, { reaction: "like" });
+await social(friend, { reaction: "heart" });
+const reacted = (await social(other2, { reaction: "heart" })).body;
+check("one reaction per browser, which can be changed", JSON.stringify(reacted.reactions) === '{"heart":2}' && reacted.mine === "heart", reacted);
+check("a reaction can be taken back", (await social(friend, { reaction: null })).body.reactions.heart === 1);
+check("odd reactions and other files are refused", (await social(friend, { reaction: "<b>" })).status === 400 && (await social(friend, { view: true }, "private-file")).status === 404);
+const listed = (await other2(`items?folder=${mine.id}`)).body.items.find((i) => i.id === sample.id).social;
+check("the gallery shows views and reactions", listed.views === 2 && listed.reactions.heart === 1 && listed.mine === "heart", listed);
+const activity = (who, body) => who("activity", { method: "POST", body });
+await activity(friend, { view: "upload", folderId: mine.id, left: 7 });
+await activity(other2, { view: "gallery", left: 0 });
+{
+  const data = await readFile(new URL("sample.avi", import.meta.url));
+  const { ticket } = (await begin({ name: `${run}.avi`, size: data.length })).body;
+  let item;
+  for (let i = 0; i < 5 && !item; i++) item = (await request("uploads", { method: "PUT", headers: { "x-upload-ticket": ticket, "x-upload-offset": "0" }, body: data })).body?.item;
+  let copy;
+  for (let i = 0; i < 40 && !["ready", "failed"].includes(copy?.state); i++) {
+    if (i) await new Promise((resolve) => setTimeout(resolve, 500));
+    copy = (await request(`playable/${item.id}`, { method: "POST" })).body;
+  }
+  check("an old video format gets a playable copy", copy.state === "ready", copy);
+  const part = await fetch(`${api}playable/${item.id}/file`, { headers: { Range: "bytes=4-7" } });
+  check("the copy is an MP4 that supports seeking", part.status === 206 && (await part.text()) === "ftyp" && part.headers.get("content-length") === "4", part.status);
+  check("copies are only made of videos in the trips", (await request(`playable/${sample.id}`, { method: "POST" })).status === (sample.kind === "video" ? 200 : 400) && (await request("playable/private-file", { method: "POST" })).status === 404);
+  converted = item;
+}
+
 const owner = visitor("10.0.0.9");
 check("the admin page needs a sign-in", (await owner("admin")).status === 403);
 check("a wrong admin password is refused", (await owner("admin/session", { method: "POST", body: { username: "superadmin", password: "wrong" } })).status === 403);
@@ -158,10 +200,13 @@ const before = (await owner("admin")).body;
 check("everything starts switched off", !before.passcode.enabled && !before.google.enabled && !before.captcha.enabled && before.uploads, before);
 const stats = (await owner("admin/stats?fresh")).body;
 const mineStats = stats?.people.find((p) => p.name === person);
-check("uploads are counted per person", mineStats?.photos === 2 && mineStats.videos === 1 && mineStats.photoBytes === 3_070_001 && mineStats.videoBytes === 12 * 1024 * 1024 + 7 && Boolean(mineStats.lastUpload), mineStats);
+check("uploads are counted per person", mineStats?.photos === 2 && mineStats.videos === 2 && mineStats.photoBytes === 3_070_001 && mineStats.videoBytes === 12 * 1024 * 1024 + 7 + converted.size && Boolean(mineStats.lastUpload), mineStats);
 const sum = (key) => stats.people.reduce((n, p) => n + p[key], 0);
 check("the totals match the people", ["photos", "videos", "photoBytes", "videoBytes"].every((key) => stats.total[key] === sum(key)), stats.total);
 check("files are counted once each", stats.total.photos >= 76 && stats.people.some((p) => p.name === null && p.photos === 18), stats.total);
+const visitors = (await owner("admin/visitors")).body;
+const busy = visitors.visitors.find((v) => v.name === person);
+check("the admin sees who is viewing and uploading", busy?.doing === "uploading" && busy.left === 7 && visitors.uploading >= 1 && visitors.viewing >= 1, visitors);
 const signedIn = async () => (await owner("admin/sessions")).body.sessions;
 check("the superadmin is listed as logged in", (await signedIn()).some((s) => s.own && s.kind === "owner"));
 const set = async (body) => {
@@ -179,17 +224,19 @@ try {
   const blocked = await statuses(guest);
   check("without the passcode every route is closed", blocked.every((status) => status === 401), blocked);
   check("without the passcode ZIP files are closed too", (await guest(`downloads/${shownPlan}`)).status === 401 && (await guest("downloads", { method: "POST", body: { folderId: mine.id } })).status === 401);
+  const closed = await Promise.all([guest(`social/${sample.id}`, { method: "POST", body: { view: true } }), guest("activity", { method: "POST", body: {} }), guest(`playable/${converted.id}`, { method: "POST" }), guest(`playable/${converted.id}/file`), guest("admin/visitors")]);
+  check("without the passcode views, activity and copies are closed too", closed.every((r) => r.status === 401), closed.map((r) => r.status));
   check("a ticket opens one file for a TV", (await guest(`media/${sample.id}?t=${sample.ticket}`)).status === 200);
-  const other = (await owner(`items?folder=${mine.id}`)).body.items[1];
+  const other = (await owner(`items?folder=${mine.id}`)).body.items.find((i) => i.id !== sample.id);
   check("a ticket does not open another file", (await guest(`media/${other.id}?t=${sample.ticket}`)).status === 401);
   check("a changed ticket is refused", (await guest(`media/${sample.id}?t=${sample.ticket.slice(0, -4)}AAAA`)).status === 401);
   check("a wrong passcode is refused", (await guest("session/passcode", { method: "POST", body: { passcode: "three blue hills" } })).status === 403);
   check("the right passcode works", (await guest("session/passcode", { method: "POST", body: { passcode: " three green hills " } })).status === 200);
-  check("a guest can view and upload, but not manage", JSON.stringify(await statuses(guest)) === JSON.stringify([200, 200, 200, 404, 200, 200, 410, 410, 403, 403, 403]), await statuses(guest));
+  check("a guest can view and upload, but not manage", JSON.stringify(await statuses(guest)) === JSON.stringify([200, 200, 200, 200, 404, 200, 200, 410, 410, 403, 403, 403]), await statuses(guest));
   const seen = (await signedIn()).find((s) => s.kind === "guest" && s.folder === person);
   check("a passcode login is listed with its folder", Boolean(seen), await signedIn());
   check("the last login shows for the person", (await owner("admin/stats")).body.people.find((p) => p.name === person)?.lastSignIn === seen?.signedInAt);
-  check("guests cannot see or end logins", (await Promise.all([guest("admin/stats"), guest("admin/sessions"), guest("admin/sessions", { method: "DELETE", body: { id: seen?.id } })])).every((r) => r.status === 403));
+  check("guests cannot see or end logins", (await Promise.all([guest("admin/stats"), guest("admin/visitors"), guest("admin/sessions"), guest("admin/sessions", { method: "DELETE", body: { id: seen?.id } })])).every((r) => r.status === 403));
   await owner("admin/sessions", { method: "DELETE", body: { id: seen?.id } });
   check("an ended login no longer works", (await guest("folders")).status === 401 && !(await signedIn()).some((s) => s.id === seen?.id));
   const copied = await guest("session/passcode", { method: "POST", body: { passcode: "three green hills" } });
@@ -199,9 +246,9 @@ try {
   check("signing out also ends a copied cookie", works === 200 && (await visitor()("folders", { headers: { cookie } })).status === 401, works);
   await guest("session/passcode", { method: "POST", body: { passcode: "three green hills" } });
   await set({ passcodeRole: "viewer" });
-  check("a guest can be limited to viewing", JSON.stringify((await statuses(guest)).slice(4, 8)) === "[403,403,403,403]");
+  check("a guest can be limited to viewing", JSON.stringify((await statuses(guest)).slice(5, 9)) === "[403,403,403,403]");
   await set({ passcodeRole: "uploader", uploads: false });
-  check("closing uploads stops everyone but admins", (await statuses(guest))[5] === 403 && (await statuses(owner))[5] === 200);
+  check("closing uploads stops everyone but admins", (await statuses(guest))[6] === 403 && (await statuses(owner))[6] === 200);
   await set({ uploads: true, newPasscode: "three other hills" });
   check("a new passcode signs everyone out", (await guest("folders")).status === 401);
 
@@ -223,7 +270,7 @@ try {
   for (const value of ["viewer", "uploader", "admin", "blocked"]) {
     await role(value);
     const result = await statuses(asha);
-    allowed[value] = [result[0], result[5], result[8]].join();
+    allowed[value] = [result[0], result[6], result[9]].join();
   }
   check("roles apply at once", JSON.stringify(allowed) === JSON.stringify({ viewer: "200,403,403", uploader: "200,200,403", admin: "200,200,200", blocked: "401,401,401" }), allowed);
   await role("admin");
