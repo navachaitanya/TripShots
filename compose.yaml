@@ -1,0 +1,24 @@
+# TripShots with your real Google Drive. Settings come from .env.local.
+name: tripshots
+
+services:
+  app:
+    build: .
+    image: tripshots:latest
+    env_file: .env.local
+    # Reachable only from this machine. nginx passes visitors on.
+    ports:
+      - "127.0.0.1:${TRIPSHOTS_PORT:-3100}:3000"
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

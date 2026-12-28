@@ -1,0 +1,36 @@
+# TripShots with a simulated Google Drive, for trying it without any setup.
+# Uploads are kept in memory and disappear when the demo stops.
+name: tripshots-demo
+
+services:
+  app:
+    build: .
+    image: tripshots:demo
+    environment:
+      GOOGLE_API_BASE: http://mock-drive:4010
+      GOOGLE_CLIENT_ID: demo
+      GOOGLE_CLIENT_SECRET: demo
+      GOOGLE_REFRESH_TOKEN: demo
+      DRIVE_ROOT_FOLDER: root-folder
+      APP_SECRET: demo-only-not-a-secret-0123456789abcdef
+    ports:
+      - "127.0.0.1:${TRIPSHOTS_DEMO_PORT:-3101}:3000"
+    depends_on: [mock-drive]
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  mock-drive:
+    image: node:24-slim
+    command: ["node", "/mock-drive.mjs"]
+    environment:
+      MOCK_HOST: 0.0.0.0
+      MOCK_BASE: http://mock-drive:4010
+    volumes:
+      - ./scripts/mock-drive.mjs:/mock-drive.mjs:ro
+    user: node
+    init: true

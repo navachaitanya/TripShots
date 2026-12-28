@@ -1,0 +1,60 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Logo } from "@/components/brand";
+
+export const metadata: Metadata = {
+  title: "Privacy policy: TripShots",
+  description: "What TripShots stores, where it is kept and who can see it.",
+};
+
+const sections: { title: string; text: string[] }[] = [
+  {
+    title: "What is stored",
+    text: [
+      "When you upload, TripShots stores your photos and videos unchanged, the name you type, and the upload time. Files can contain details added by your camera, such as the date, the device and the location.",
+      "Your browser remembers the name you typed, so you do not have to enter it again. The web server may keep technical logs, such as IP addresses and requested pages, to keep the site running and secure.",
+    ],
+  },
+  {
+    title: "Where it is kept and who can see it",
+    text: [
+      "Files are kept in the Google Drive of the person who runs this site. That person can see, download and delete them.",
+      "This site currently has no sign-in. Anyone who has its address can view and download everything in it, and see the names of the people who uploaded. Upload only what you are happy to share that way.",
+    ],
+  },
+  {
+    title: "Use of Google Drive",
+    text: [
+      "Only the owner of this site connects a Google account. Visitors are not asked for access to theirs. TripShots uses the owner's Drive access only to list the trip folders, save uploads and show the photos and videos in those folders.",
+      "TripShots' use of information received from Google APIs follows the Google API Services User Data Policy, including the Limited Use requirements.",
+    ],
+  },
+  {
+    title: "What is not done",
+    text: [
+      "TripShots is a personal, non-commercial site. It has no advertising or analytics, and nothing you upload is sold or used for marketing.",
+      "In some browsers, opening a photo loads Google's Cast library so it can be shown on a TV. Google then receives a normal web request from your browser.",
+    ],
+  },
+  {
+    title: "Removing something",
+    text: ["Uploads cannot be deleted on the site. To have a photo, a video or your name removed, ask the person who sent you the link."],
+  },
+];
+
+export default function PrivacyPage() {
+  return (
+    <main className="mx-auto max-w-2xl px-5 pb-20 pt-6 md:pt-10">
+      <Link href="/" className="inline-block rounded-sm" aria-label="TripShots home"><Logo /></Link>
+      <h1 className="mt-10 text-3xl font-bold tracking-tight md:text-4xl">Privacy policy</h1>
+      <p className="mt-2 text-muted">Last updated 28 December 2026</p>
+      {sections.map(({ title, text }) => (
+        <section key={title} className="mt-8">
+          <h2 className="text-xl font-bold tracking-tight">{title}</h2>
+          {text.map((paragraph) => <p key={paragraph} className="mt-2 leading-relaxed">{paragraph}</p>)}
+        </section>
+      ))}
+      <Link href="/" className="btn mt-10 bg-forest text-white hover:bg-forest-deep">Back to the trips</Link>
+    </main>
+  );
+}

@@ -1,0 +1,41 @@
+# TripShots: use case
+
+Trip photo and video sharing app. Files are stored in the owner's Google Drive.
+Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
+
+## Phase 1 (now)
+- No user sign-in yet.
+- Owner creates trip directories in Google Drive; the page lists them in a sidebar.
+- Users choose a directory and upload photos and videos into it, with no app limit on
+  how many. Storage comes from the owner's Google Drive.
+- Users cannot delete anything once uploaded.
+- Gallery to view photos and play videos, and cast them to a TV.
+- Show who uploaded each file and when.
+- Show upload progress for each file.
+- Original quality: bytes and embedded metadata preserved, no edits or re-compression.
+- Must work on iPhone (Safari, Chrome, Edge) and Android (Chrome, Firefox, Edge, Brave).
+- Professional, neat look with good colours, not blue. TripShots loading animation.
+
+## Phase 2 (later)
+- Google sign-in.
+- Roles: viewer (read), uploader (write), admin.
+- Admin panel.
+
+## Technical notes
+- A Drive share link alone does not let a website upload. The server needs the owner's
+  one-time Google authorization; credentials stay on the server.
+- Large videos should use Drive resumable uploads.
+- iOS may convert or strip data when picking from the photo library, before the page
+  receives the file. Needs testing on a real device.
+
+## Decisions (2026-12-28)
+- Stack: Next.js (App Router), TypeScript, Tailwind. Look: forest green and warm sand.
+- Hosting: owner's Oracle Linux server, nginx reverse proxy, Let's Encrypt certificate.
+- Access now: fully open, only a name is asked. Once everyone has uploaded, add a shared trip
+  passcode, usable with or without Google sign-in, plus Cloudflare Turnstile or Google reCAPTCHA.
+- Uploads pass through the app server in 8 MB chunks to a Drive resumable session, unchanged.
+- Casting relies on media addresses being public. Adding a passcode or sign-in will need
+  short-lived signed media links, because a TV cannot sign in.
+- Setup and deployment steps: `deploy/SETUP.md`.
+- Deployment: Docker Compose (`compose.yaml`), with `setup-deploy-run.sh` on the server for first setup and
+  updates. GitHub Actions tests and can deploy. `compose.demo.yaml` runs with a simulated Drive.

@@ -1,0 +1,118 @@
+# TripShots setup
+
+## 1. Google Drive folder
+Create one folder, for example `TripShots`, and inside it one folder per trip. The page lists those
+trip folders; new ones appear within about 20 seconds of reloading. You do **not** need to share the folder publicly.
+
+## 2. Google access (once, about 10 minutes)
+A share link alone cannot accept uploads, so the app needs permission from your Google account.
+
+1. Open https://console.cloud.google.com and create a project.
+2. In **APIs & Services > Library**, enable **Google Drive API**.
+3. In **Google Auth Platform** (OAuth consent screen), choose **External** and fill in the app name and your email.
+   On the **Branding** page also enter the home page `https://YOUR-DOMAIN/TripShots/`, the privacy policy
+   `https://YOUR-DOMAIN/TripShots/privacy` and your domain under **Authorized domains**. Google needs these before publishing.
+4. Under **Audience**, choose **Publish app** so the status is **In production**.
+   If it stays in *Testing*, Google ends the connection after 7 days and uploads stop.
+5. Under **Clients**, create a client of type **Desktop app**.
+6. Connect your Drive. Do this in **one** of these places:
+   - **On your PC:** run `npm run drive:auth` in the project folder.
+   - **Only on the server:** skip this now. `setup-deploy-run.sh` (step 5) asks the same questions there.
+
+   It asks for the client ID, the client secret and the link of the folder from step 1, then shows an address.
+   Open that address on any device and sign in with the Google account that owns the Drive. Google warns that the
+   app is not verified. It is your own app: choose **Advanced**, then continue and allow Drive access.
+   On another device the last page cannot be opened. That is normal: copy its whole address and paste it in the terminal.
+
+Everything is saved in `.env.local`. To connect again later, empty the `GOOGLE_REFRESH_TOKEN` line and repeat this.
+
+The permission covers your whole Drive, because the app must see folders you create yourself. The app only
+serves photos and videos inside your trip folders. Keep `.env.local` private.
+
+## 3. Try it on your PC
+With Docker Desktop running, use the script for your terminal (`.bat`, `.ps1` or `.sh`):
+
+| | Command Prompt | PowerShell | Git Bash, Linux |
+|---|---|---|---|
+| Start | `scripts\start.bat` | `scripts\start.ps1` | `bash scripts/start.sh` |
+| Stop | `scripts\stop.bat` | `scripts\stop.ps1` | `bash scripts/stop.sh` |
+| Rebuild and restart | `scripts\reload.bat` | `scripts\reload.ps1` | `bash scripts/reload.sh` |
+
+- Real Google Drive: http://localhost:3100/TripShots/ (needs `.env.local` from step 2)
+- Demo with a simulated Drive: add `demo`, for example `scripts\start.bat demo`, then open
+  http://localhost:3101/TripShots/. Demo uploads disappear when it stops. `npm run test:smoke` tests it.
+- If PowerShell blocks scripts: `powershell -ExecutionPolicy Bypass -File scripts\start.ps1`
+
+For working on the code without Docker: `npm install`, `npm run dev`, http://localhost:3200/TripShots/
+
+## 4. Put the code on GitHub
+Use a private repository. `.gitignore` keeps `.env.local` out of it.
+
+    git init -b main
+    git add .
+    git commit -m "TripShots"
+    gh repo create TripShots --private --source . --push
+
+## 5. Server (Oracle Linux)
+The server needs git and permission to read the private repository. A read-only deploy key does that:
+
+    sudo dnf install -y git
+    ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""      # skip if this file already exists
+    cat ~/.ssh/id_ed25519.pub                             # add in GitHub: repository Settings > Deploy keys
+
+Then clone and run the script (replace GITHUB-USER and the domain name):
+
+    git clone git@github.com:GITHUB-USER/TripShots.git ~/TripShots
+    cd ~/TripShots
+    bash setup-deploy-run.sh --domain www.domain-name.com
+
+The first run installs Docker if it is missing, asks for the Google values from step 2, builds and starts
+the container, and connects nginx. The app itself is only reachable from the server; visitors come through nginx.
+
+**Every later update** is one command. It pulls, rebuilds and restarts, and puts the previous version back
+if the new one does not start:
+
+    bash setup-deploy-run.sh
+
+## 6. HTTPS
+Point the domain's DNS A record to the server first. Ports 80 and 443 must be open in the server firewall
+and, on Oracle Cloud, in the security list:
+
+    sudo firewall-cmd --permanent --add-service=http --add-service=https && sudo firewall-cmd --reload
+    sudo certbot --nginx -d www.domain-name.com
+
+If the domain already has an nginx site with HTTPS, skip certbot. The script then prints one `include` line to
+add to that site. HTTPS is required for casting and for keeping phone screens on during uploads.
+
+## 7. Automatic deployment (optional)
+`.github/workflows/ci.yml` tests every pull request. `deploy.yml` tests every push to `main` and then runs
+`setup-deploy-run.sh` on the server. Until `DEPLOY_HOST` is set, it only tests. Complete step 5 first.
+
+1. Let your server user run Docker without a password (this gives it full control of the server), then sign in again:
+   `sudo usermod -aG docker $USER`
+2. On your PC, create a key used only for deploying: `ssh-keygen -t ed25519 -f tripshots-deploy -N ""`.
+   Create it outside the project folder.
+3. On the server, add the content of `tripshots-deploy.pub` to `~/.ssh/authorized_keys` as one line with this
+   in front. The key can then do nothing except deploy:
+
+       command="cd ~/TripShots && bash setup-deploy-run.sh",restrict ssh-ed25519 AAAA...
+
+4. In GitHub, open **Settings > Secrets and variables > Actions** and add:
+
+| Type | Name | Value |
+|---|---|---|
+| Secret | `DEPLOY_SSH_KEY` | content of the file `tripshots-deploy` |
+| Variable | `DEPLOY_HOST` | server address |
+| Variable | `DEPLOY_USER` | your user on the server |
+| Variable | `DEPLOY_KNOWN_HOSTS` | output of `ssh-keyscan SERVER-ADDRESS` |
+| Variable | `DEPLOY_PORT` | only if SSH does not use port 22 |
+| Variable | `DEPLOY_PATH` | only if the clone is not in `~/TripShots` |
+
+Anyone who can push to `main` can then change what runs on your server.
+
+## If something is wrong
+- App log: `docker compose logs --tail 50 app`, run in the project folder.
+- "The Google Drive connection has expired": empty the `GOOGLE_REFRESH_TOKEN` line in
+  `.env.local` on the server and run `bash setup-deploy-run.sh`. It asks you to sign in again.
+- To stop all access at once: `bash scripts/stop.sh`.
+- Port 3100 already in use: put `export TRIPSHOTS_PORT=3110` in `~/.bashrc`, then run the setup script with `--domain` again.

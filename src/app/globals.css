@@ -1,0 +1,63 @@
+@import "tailwindcss";
+@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/bricolage-grotesque";
+
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-sand: #f5efe3;
+  --color-surface: #fffdf8;
+  --color-ink: #1c2a22;
+  --color-muted: #59645c;
+  --color-line: #ddd4c2;
+  --color-forest: #1f5a41;
+  --color-forest-deep: #174631;
+  --color-moss: #e3ebdd;
+  --color-ochre: #8a5210;
+  --color-clay: #a03a27;
+  --color-night: #111814;
+  --color-night-soft: #223029;
+  --color-night-text: #e9eee8;
+  --font-sans: "Figtree Variable", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Figtree Variable", system-ui, sans-serif;
+  --radius-*: initial;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+}
+
+@layer base {
+  html { color-scheme: light; background: var(--color-sand); -webkit-text-size-adjust: 100%; }
+  body { color: var(--color-ink); font-size: 16px; }
+  h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; }
+  button, summary, label[for] { cursor: pointer; touch-action: manipulation; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-forest); outline-offset: 2px; }
+}
+
+@utility btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 18px; border-radius: var(--radius-md);
+  font-weight: 600; font-size: 15px; white-space: nowrap; transition: background-color 0.15s;
+}
+
+/* The dashed route joins the trips in the sidebar like stops on a map. */
+.route { position: relative; }
+.route::before {
+  content: ""; position: absolute; left: 21px; top: 22px; bottom: 22px;
+  border-left: 2px dashed #b9b8a1;
+}
+
+.night :focus-visible { outline-color: #cfe0bf; }
+
+/* Loader: the route is drawn, stops appear, then the photo lands. */
+.loader-route { stroke-dasharray: 100; animation: draw 2.4s ease-in-out infinite; }
+.loader-stop { transform-box: fill-box; transform-origin: center; animation: pop 2.4s ease-out infinite; }
+.loader-photo { transform-box: fill-box; transform-origin: 50% 100%; animation: land 2.4s ease-out infinite; }
+@keyframes draw { 0% { stroke-dashoffset: 100; } 55%, 92% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes pop { 0%, 8% { transform: scale(0); } 18%, 92% { transform: scale(1); opacity: 1; } 100% { opacity: 0; } }
+@keyframes land { 0%, 50% { transform: translateY(-14px) rotate(-10deg); opacity: 0; } 66%, 92% { transform: rotate(4deg); opacity: 1; } 100% { transform: rotate(4deg); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

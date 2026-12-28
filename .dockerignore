@@ -1,0 +1,12 @@
+.git
+.github
+.claude
+.next
+node_modules
+deploy
+.env*
+*.tsbuildinfo
+*.sh
+*.md
+compose*.yaml
+Dockerfile

@@ -1,0 +1,29 @@
+name: Test
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Check types
+        run: npx next typegen && npm run typecheck
+      - name: Start the demo containers
+        run: bash scripts/start.sh demo
+      - name: Test uploads, viewing and access limits
+        run: npm run test:smoke
+      - name: Show logs
+        if: failure()
+        run: docker compose -f compose.demo.yaml logs
