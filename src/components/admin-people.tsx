@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LogOut, Trash2, UserPlus } from "lucide-react";
-import { formatSize } from "@/lib/client";
-import type { AdminStats, AdminView, MemberRole, PersonStats, SignedIn, VisitorsView } from "@/lib/types";
+import { api, formatSize } from "@/lib/client";
+import type { AdminStats, AdminView, MemberRole, PersonStats, SignedIn, Trip, VisitorsView } from "@/lib/types";
 import { count, field, ROLE_NAMES, send, when, type Change } from "./admin-parts";
 
 export function Totals({ stats }: { stats: AdminStats }) {
@@ -141,23 +141,44 @@ export function SignedInNow({ sessions, superadmin, onEnd }: { sessions: SignedI
 export function Accounts({ view, superadmin, change }: { view: AdminView; superadmin: boolean; change: Change }) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<MemberRole>("uploader");
-  const put = (body: { email: string; role: MemberRole }) => change(() => send("admin/members", "PUT", body));
+  const [folder, setFolder] = useState("");
+  const [folders, setFolders] = useState<string[]>([]);
+  const [foldersMissing, setFoldersMissing] = useState(false);
+  // The same person has a folder with the same name in each trip.
+  useEffect(() => {
+    api<{ trips: Trip[] }>("admin/trips").then(({ trips }) => {
+      const names = new Map(trips.flatMap((t) => t.people).map((p) => [p.name.toLowerCase(), p.name]));
+      setFolders([...names.values()].sort((a, b) => a.localeCompare(b)));
+    }, () => setFoldersMissing(true));
+  }, []);
+  const linked = new Set(view.members.map((m) => m.folder?.toLowerCase()));
+  const unlinked = folders.filter((name) => !linked.has(name.toLowerCase()));
+  const put = (body: { email: string; role: MemberRole; folder?: string | null }) => change(() => send("admin/members", "PUT", body));
   const order = { pending: 0, admin: 1, uploader: 2, viewer: 3, blocked: 4 };
   const members = [...view.members].sort((a, b) => order[a.role] - order[b.role] || a.email.localeCompare(b.email));
   const addable = (["viewer", "uploader", "admin"] as const).filter((r) => superadmin || r !== "admin");
 
   return (
     <>
-      <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={async (e) => { e.preventDefault(); if (await put({ email, role })) setEmail(""); }}>
+      <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={async (e) => { e.preventDefault(); if (await put({ email, role, ...(folder && { folder }) })) { setEmail(""); setFolder(""); } }}>
         <div className="min-w-0 flex-1 basis-60">
           <label htmlFor="member-email" className="mb-1.5 block font-medium">Google account email</label>
           <input id="member-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" className={`${field} w-full`} />
+        </div>
+        <div className="min-w-0 basis-48 max-sm:flex-1">
+          <label htmlFor="member-folder" className="mb-1.5 block font-medium">Their folder</label>
+          <select id="member-folder" value={folder} onChange={(e) => setFolder(e.target.value)} className={`${field} w-full`}>
+            <option value="">None yet</option>
+            {unlinked.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
         </div>
         <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value as MemberRole)} className={field}>
           {addable.map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
         </select>
         <button type="submit" className="btn bg-forest text-white hover:bg-forest-deep"><UserPlus size={18} aria-hidden /> Add user</button>
       </form>
+      {foldersMissing && <p role="alert" className="mt-2 text-sm text-clay">The folders could not be loaded. Reload the page to link them.</p>}
+      {unlinked.length > 0 && <p className="mt-2 max-w-prose break-words text-sm text-muted">Folders without a Google account: {unlinked.join(", ")}.</p>}
       {members.length > 0 && (
         <ul className="mt-5 divide-y divide-line rounded-lg border border-line bg-surface">
           {members.map((m) => {
@@ -170,6 +191,10 @@ export function Accounts({ view, superadmin, change }: { view: AdminView; supera
                 </div>
                 {locked ? <span className="text-muted">Admin</span> : (
                   <>
+                    <select aria-label={`Folder of ${m.name || m.email}`} value={m.folder ?? ""} onChange={(e) => put({ email: m.email, role: m.role, folder: e.target.value || null })} className={`${field} min-w-0 max-w-52`}>
+                      <option value="">No folder linked</option>
+                      {[...new Set([...(m.folder ? [m.folder] : []), ...folders])].map((name) => <option key={name} value={name}>{name}</option>)}
+                    </select>
                     <select aria-label={`Role of ${m.name || m.email}`} value={m.role} onChange={(e) => put({ email: m.email, role: e.target.value as MemberRole })} className={`${field} ${m.role === "pending" ? "border-ochre text-ochre" : ""}`}>
                       {(Object.keys(ROLE_NAMES) as MemberRole[]).filter((r) => superadmin || r !== "admin").map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
                     </select>

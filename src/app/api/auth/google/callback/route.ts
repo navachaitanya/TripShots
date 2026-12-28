@@ -38,13 +38,15 @@ async function finish(req: NextRequest): Promise<string> {
 
   const email = claims.email.toLowerCase();
   const name = cleanFolderName(claims.name) || email.split("@")[0];
+  let folder: string | null = null;
   await changeSettings((draft) => {
     const member = draft.members.find((m) => m.email === email);
+    folder = member?.folder ?? null;
     if (member) Object.assign(member, { name, lastSignIn: new Date().toISOString() });
     else if (draft.members.length < MAX_MEMBERS) draft.members.push({ email, name, role: draft.google.newAccounts, lastSignIn: new Date().toISOString() });
     else throw new Error("the list of people is full");
   });
-  return signIn(req, "google", { email, name });
+  return signIn(req, "google", { email, name: folder ?? name });
 }
 
 /** Google sends the visitor back here. */

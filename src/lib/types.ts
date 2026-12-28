@@ -118,6 +118,8 @@ export type Session = {
   role: Role | null;
   name: string | null;
   email: string | null;
+  /** Name of the folder an admin linked to this Google account */
+  folder: string | null;
   /** Signed in with Google, but not allowed in by an admin yet */
   waiting: boolean;
   open: boolean;
@@ -132,9 +134,9 @@ export type Session = {
 export type AdminView = {
   uploads: boolean;
   passcode: { enabled: boolean; isSet: boolean; role: PasscodeRole };
-  captcha: { enabled: boolean; ready: boolean };
+  captcha: { enabled: boolean; ready: boolean; siteKey: string | null };
   google: { enabled: boolean; ready: boolean; newAccounts: NewAccountRole; redirectUri: string | null };
-  members: { email: string; name: string; role: MemberRole; lastSignIn: string | null }[];
+  members: { email: string; name: string; role: MemberRole; lastSignIn: string | null; folder?: string | null }[];
   /** People with their own passcode */
   people: { id: string; name: string; role: PasscodeRole; createdAt: string; lastSignIn: string | null }[];
 };

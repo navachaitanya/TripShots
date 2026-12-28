@@ -86,6 +86,7 @@ export async function getSession(req: NextRequest): Promise<Session> {
   const roles: Role[] = [];
   let name: string | null = null;
   let email: string | null = null;
+  let folder: string | null = null;
   let waiting = false;
 
   if (isOpen(settings)) roles.push("uploader");
@@ -103,7 +104,9 @@ export async function getSession(req: NextRequest): Promise<Session> {
     const account = await read(req, "google");
     const member = account && settings.members.find((m) => m.email === account.email);
     if (account && member) {
-      ({ name, email } = account);
+      email = account.email;
+      folder = member.folder ?? null;
+      name = folder ?? account.name;
       if (member.role === "pending" || member.role === "blocked") waiting = true;
       else roles.push(member.role);
     }
@@ -120,6 +123,7 @@ export async function getSession(req: NextRequest): Promise<Session> {
     role,
     name,
     email,
+    folder,
     waiting: waiting && !role,
     open: isOpen(settings),
     superadmin: owner,

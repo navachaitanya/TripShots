@@ -293,6 +293,16 @@ const sum = (key) => stats.people.reduce((n, p) => n + p[key], 0);
 check("the totals match the people", ["photos", "videos", "photoBytes", "videoBytes"].every((key) => stats.total[key] === sum(key)), stats.total);
 check("files are counted once each", stats.total.photos >= 76 && stats.people.some((p) => p.name === null && p.photos === 18), stats.total);
 const visitors = (await owner("admin/visitors")).body;
+{
+  const make = (name) => owner("admin/trips", { method: "POST", body: { name } });
+  const [one, two] = await Promise.all([make(`Zanskar ${run}`), make(`  ZANSKAR ${run} `)]);
+  check("a trip is created once, also when sent twice", [one.status, two.status].sort().join() === "200,400", [one.body, two.body]);
+  const trip = (one.status === 200 ? one : two).body.trip;
+  check("the new trip is listed for everyone", (await request("folders")).body.trips.some((t) => t.id === trip.id));
+  check("a person can add a folder to the new trip", (await createFolder(person, trip.id)).status === 200);
+  check("a trip needs a name", (await make(" / ")).status === 400);
+  check("visitors cannot create trips", (await visitor("10.0.0.65")("admin/trips", { method: "POST", body: { name: "No" } })).status === 403);
+}
 const busy = visitors.visitors.find((v) => v.name === person);
 check("the admin sees who is viewing and uploading", busy?.doing === "uploading" && busy.left === 7 && visitors.uploading >= 1 && visitors.viewing >= 1, visitors);
 {
@@ -440,8 +450,8 @@ try {
 
   await set({ passcode: false, google: true, newAccounts: "pending" });
   const googleSignIn = async (visit, account) => {
-    const start = await visit("auth/google");
-    const page = await (await fetch(start.headers.get("location"))).text();
+    const start = await visit("auth/google", { method: "POST" });
+    const page = await (await fetch(start.body.url)).text();
     const back = [...page.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replaceAll("&amp;", "&")).find((url) => Buffer.from(new URL(url).searchParams.get("code"), "base64url").includes(account));
     return { back, done: await visit(back) };
   };
@@ -459,6 +469,14 @@ try {
     allowed[value] = [result[0], result[6], result[9]].join();
   }
   check("roles apply at once", JSON.stringify(allowed) === JSON.stringify({ viewer: "200,403,403", uploader: "200,200,403", admin: "200,200,200", blocked: "401,401,401" }), allowed);
+  const linkedTo = (body) => owner("admin/members", { method: "PUT", body: { email: "asha@example.test", role: "uploader", ...body } });
+  await linkedTo({ folder: person });
+  check("a Google account can be linked to an existing folder", (await asha("session")).body.folder === person && (await asha("session")).body.name === person);
+  await linkedTo({});
+  check("changing the role keeps the linked folder", (await asha("session")).body.folder === person);
+  check("only admins can create trips", (await asha("admin/trips", { method: "POST", body: { name: "No" } })).status === 403);
+  await linkedTo({ folder: null });
+  check("the link to a folder can be removed", (await asha("session")).body.folder === null && (await asha("session")).body.name === "Asha");
   await role("admin");
   const byAsha = (method, email, value) => asha("admin/members", { method, body: { email, role: value } });
   const ownerId = (await signedIn()).find((s) => s.kind === "owner").id;
@@ -469,7 +487,23 @@ try {
   await owner("admin/members", { method: "DELETE", body: { email: "asha@example.test" } });
   check("a removed person is signed out", (await asha("folders")).status === 401);
 
-  await set({ google: false, passcode: true, captcha: true });
+  // Cloudflare's test keys accept only this answer.
+  const captcha = "XXXX.DUMMY.TOKEN.XXXX";
+  const turnOn = (body) => owner("admin", { method: "PATCH", body });
+  const untried = await turnOn({ captcha: true });
+  check("the security check only goes on after it worked once", untried.status === 400 && untried.body.code === "captcha" && !(await owner("admin")).body.captcha.enabled, untried.body);
+  await set({ google: true, passcode: true, captcha: true, captchaAnswer: captcha });
+  const admin = { username: "superadmin", password: "demo-admin-password" };
+  const signIns = [["session/passcode", { passcode: "three other hills" }], ["auth/google", {}], ["admin/session", admin]];
+  for (const [i, [path, body]] of signIns.entries()) {
+    const who = visitor(`10.0.0.${60 + i}`);
+    const without = await who(path, { method: "POST", body });
+    const answered = await who(path, { method: "POST", body: { ...body, captcha } });
+    check(`${path} needs the security check`, without.body.code === "captcha" && !without.headers.getSetCookie().length && answered.status === 200, [without.body, answered.body]);
+  }
+  check("a right check does not replace the password", (await visitor("10.0.0.63")("admin/session", { method: "POST", body: { ...admin, password: "wrong", captcha } })).status === 403);
+  check("Google sign-in cannot start around the check", (await visitor("10.0.0.64")("auth/google")).status === 405);
+  await set({ google: false });
   check("the security check cannot be skipped", (await visitor("10.0.0.5")("session/passcode", { method: "POST", body: { passcode: "three other hills" } })).body.code === "captcha");
   await set({ captcha: false });
   const guesser = visitor("10.0.0.6");

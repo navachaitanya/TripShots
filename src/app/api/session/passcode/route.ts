@@ -1,19 +1,9 @@
 import type { NextRequest } from "next/server";
 import { countTry, requireSameSite, signIn } from "@/lib/access";
+import { requireCaptcha } from "@/lib/captcha";
 import { DriveError } from "@/lib/drive";
 import { json, respond } from "@/lib/http";
-import { captchaActive, changeSettings, matchesPasscode, personWithCode, readSettings } from "@/lib/settings";
-
-async function passesCaptcha(answer: unknown): Promise<boolean> {
-  if (typeof answer !== "string" || !answer || answer.length > 2048) return false;
-  const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-    method: "POST",
-    cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
-    body: new URLSearchParams({ secret: process.env.TURNSTILE_SECRET_KEY!, response: answer }),
-  });
-  return (await res.json()).success === true;
-}
+import { changeSettings, matchesPasscode, personWithCode, readSettings } from "@/lib/settings";
 
 export const POST = (req: NextRequest) =>
   respond(async () => {
@@ -24,9 +14,7 @@ export const POST = (req: NextRequest) =>
     const passcode = String(body?.passcode ?? "").trim().slice(0, 200);
     if (!passcode) throw new DriveError(400, "bad_request", "Enter the passcode.");
     const wasRight = countTry(req, "passcode");
-    if (captchaActive(settings) && !(await passesCaptcha(body?.captcha))) {
-      throw new DriveError(400, "captcha", "The security check did not finish. Try again.");
-    }
+    await requireCaptcha(settings, body?.captcha);
     const person = personWithCode(settings, passcode);
     if (!person && !(await matchesPasscode(passcode, settings.passcode.hash))) throw new DriveError(403, "wrong", "That is not the right passcode.");
     wasRight();

@@ -54,6 +54,11 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
   views, reactions, downloads, uploads and created folders of the browsers that opened it. The page removes via from the address.
 - Personal passcodes (2026-12-28): made in Admin > Passcode, shown once, stored as an HMAC. They work when the passcode
   switch is on, with or without a shared passcode.
+- Trips (2026-12-29): admins create trips at Admin > Trips. Renaming and removing stays in Google Drive.
+- Google users and folders (2026-12-29): an admin can link a Google account to an existing folder name (all trips). It is then
+  the preselected upload folder and the name shown. It does not limit where someone may upload.
+- Security check (2026-12-29): Turnstile runs on every sign-in (passcodes, Google, superadmin) when its switch is on. The switch
+  needs one successful check in the admin panel first. Emptying TURNSTILE_SITE_KEY on the server turns it off.
 - Zoom in the viewer (2026-12-28): scroll wheel, trackpad, pinch, double tap, buttons and + - 0 keys, up to 8x, drag to move.
   Works for videos too, with the browser's controls hidden while zoomed. From 1.8x a photo loads its original for detail.
 - Downloads per folder (2026-12-28): the admin can turn downloads off for a trip or for one person's folder. The server refuses

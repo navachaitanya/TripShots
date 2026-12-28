@@ -96,9 +96,13 @@ export function TripShots() {
     } catch {}
   }, [tripId]);
 
+  // A folder chosen on this device comes first, then the one that the admin linked to the Google account.
+  const mineIn = (trip: Trip | undefined) =>
+    trip?.people.find((p) => p.id === mineId) ?? (session?.folder ? trip?.people.find((p) => p.name.localeCompare(session.folder!, undefined, { sensitivity: "base" }) === 0) : null) ?? null;
+
   const open = uploads.filter((u) => u.status !== "failed" && !isFinished(u));
   const sending = { total: uploads.filter((u) => u.status !== "failed").length, left: open.length, failed: uploads.length - uploads.filter((u) => u.status !== "failed").length, bytesLeft: open.reduce((sum, u) => sum + Math.max(0, u.size - u.sent), 0) };
-  const myFolder = trips?.find((t) => t.id === tripId)?.people.find((p) => p.id === mineId)?.id ?? null;
+  const myFolder = mineIn(trips?.find((t) => t.id === tripId))?.id ?? null;
   useActivity(Boolean(trips && session?.role), view, myFolder, sending, link);
 
   // Interrupted uploads go on as soon as the visitor may upload.
@@ -152,7 +156,7 @@ export function TripShots() {
 
   const trip = trips.find((t) => t.id === tripId);
   const person = trip?.people.find((p) => p.id === personId) ?? null;
-  const mine = trip?.people.find((p) => p.id === mineId) ?? null;
+  const mine = mineIn(trip);
   const progress = totals(uploads);
   const canUpload = session.role !== "viewer";
   const startCreating = () => { setMenuOpen(false); setCreating(true); };
@@ -249,7 +253,7 @@ export function TripShots() {
           <div className="flex justify-end">{desktopAccount}</div>
           <div className="max-w-md pt-10">
             <h1 className="text-3xl font-bold tracking-tight">No trips yet</h1>
-            <p className="mt-2 text-muted">Trips appear here when the owner adds a folder for each one in Google Drive.</p>
+            <p className="mt-2 text-muted">{session.role === "admin" ? "Create the first one on the admin page, under Trips." : "Trips appear here when the owner adds them."}</p>
             <button type="button" onClick={load} className="btn mt-5 bg-forest text-white hover:bg-forest-deep"><RefreshCw size={18} aria-hidden /> Check again</button>
           </div>
           </>

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { api, ApiError, BASE } from "@/lib/client";
+import { api, ApiError } from "@/lib/client";
 import type { Session } from "@/lib/types";
 import { Logo } from "./brand";
+import { CAPTCHA_WAIT, useCaptcha } from "./turnstile";
 
 const RETURN_KEY = "tripshots.return";
 
@@ -19,8 +20,8 @@ export function restoreAddress() {
 
 export function Gate({ session, onEnter }: { session: Session; onEnter: () => void }) {
   const [passcode, setPasscode] = useState("");
-  const [captcha, setCaptcha] = useState<string | null>(null);
-  const [round, setRound] = useState(0);
+  const captcha = useCaptcha(session.waiting ? null : session.captchaKey);
+  const { renew } = captcha;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,21 +33,49 @@ export function Gate({ session, onEnter }: { session: Session; onEnter: () => vo
     history.replaceState(null, "", query.size ? `?${query}` : location.pathname);
   }, []);
 
-  async function enter(event: React.FormEvent) {
-    event.preventDefault();
-    if (!passcode.trim()) return setError("Enter the passcode.");
-    if (session.captchaKey && !captcha) return setError("Wait for the security check to finish.");
+  // Coming back from Google with the back button shows this page as it was left.
+  useEffect(() => {
+    const back = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      setBusy(false);
+      renew();
+    };
+    addEventListener("pageshow", back);
+    return () => removeEventListener("pageshow", back);
+  }, [renew]);
+
+  function failed(cause: unknown) {
+    setError(cause instanceof ApiError ? cause.message : "Something went wrong.");
+    setBusy(false);
+    renew();
+    // The check was turned on after this page was opened, so load it now.
+    if (cause instanceof ApiError && cause.code === "captcha" && !session.captchaKey) onEnter();
+  }
+
+  async function google() {
+    if (captcha.waiting) return setError(CAPTCHA_WAIT);
     setBusy(true);
     setError(null);
     try {
-      await api("session/passcode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ passcode, captcha }) });
+      const { url } = await api<{ url: string }>("auth/google", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ captcha: captcha.answer }) });
+      try { sessionStorage.setItem(RETURN_KEY, location.search); } catch {}
+      location.assign(url);
+    } catch (cause) {
+      failed(cause);
+    }
+  }
+
+  async function enter(event: React.FormEvent) {
+    event.preventDefault();
+    if (!passcode.trim()) return setError("Enter the passcode.");
+    if (captcha.waiting) return setError(CAPTCHA_WAIT);
+    setBusy(true);
+    setError(null);
+    try {
+      await api("session/passcode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ passcode, captcha: captcha.answer }) });
       onEnter();
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Something went wrong.");
-      setBusy(false);
-      // Each security check works for one try only.
-      setCaptcha(null);
-      setRound((n) => n + 1);
+      failed(cause);
     }
   }
 
@@ -92,21 +121,17 @@ export function Gate({ session, onEnter }: { session: Session; onEnter: () => vo
             className={`h-12 w-full rounded-md border bg-surface px-3.5 text-base ${error ? "border-clay" : "border-line"}`}
           />
           {error && <p id="gate-error" role="alert" className="mt-1.5 text-sm font-semibold text-clay">{error}</p>}
-          {session.captchaKey && <Turnstile key={round} siteKey={session.captchaKey} onAnswer={setCaptcha} />}
+          {captcha.box}
           <button type="submit" disabled={busy} className="btn mt-4 w-full bg-forest text-white hover:bg-forest-deep disabled:opacity-60">{busy ? "Checking" : "Open TripShots"}</button>
         </form>
       )}
 
       {session.google && !session.waiting && (
         <>
-          {session.passcode && <p className="my-5 text-center text-sm text-muted">or</p>}
-          <a
-            href={`${BASE}/api/auth/google`}
-            onClick={() => { try { sessionStorage.setItem(RETURN_KEY, location.search); } catch {} }}
-            className={`btn w-full border border-line bg-white hover:bg-moss ${session.passcode ? "" : "mt-6"}`}
-          >
+          {session.passcode ? <p className="my-5 text-center text-sm text-muted">or</p> : captcha.box}
+          <button type="button" onClick={google} disabled={busy} className={`btn w-full border border-line bg-white hover:bg-moss disabled:opacity-60 ${session.passcode ? "" : "mt-6"}`}>
             <GoogleMark /> Sign in with Google
-          </a>
+          </button>
         </>
       )}
       {!session.passcode && !session.google && !session.waiting && <p className="mt-4 font-semibold text-clay">Sign-in is not available right now. Ask the owner of this site.</p>}
@@ -126,45 +151,5 @@ function GoogleMark() {
       <path fill="#FBBC05" d="M10.530 28.590c-.48-1.450-.76-2.990-.76-4.590s.27-3.140.76-4.590l-7.980-6.190C.92 16.460 0 20.120 0 24c0 3.880.92 7.540 2.560 10.780l7.970-6.190z" />
       <path fill="#34A853" d="M24 48c6.480 0 11.930-2.130 15.890-5.810l-7.730-6c-2.150 1.450-4.920 2.300-8.160 2.300-6.260 0-11.570-4.220-13.470-9.910l-7.980 6.190C6.510 42.620 14.620 48 24 48z" />
     </svg>
-  );
-}
-
-type TurnstileApi = { render: (el: HTMLElement, options: object) => string; remove: (id: string) => void };
-let script: Promise<TurnstileApi> | null = null;
-
-function loadTurnstile(): Promise<TurnstileApi> {
-  script ??= new Promise((resolve, reject) => {
-    const tag = document.createElement("script");
-    tag.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-    tag.onload = () => resolve((window as unknown as { turnstile: TurnstileApi }).turnstile);
-    tag.onerror = () => { script = null; reject(new Error("blocked")); };
-    document.head.append(tag);
-  });
-  return script;
-}
-
-function Turnstile({ siteKey, onAnswer }: { siteKey: string; onAnswer: (answer: string | null) => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let id: string | null = null;
-    let gone = false;
-    loadTurnstile().then((turnstile) => {
-      if (gone || !box.current) return;
-      id = turnstile.render(box.current, {
-        sitekey: siteKey, theme: "light", size: "flexible",
-        callback: onAnswer, "expired-callback": () => onAnswer(null), "error-callback": () => setFailed(true),
-      });
-    }, () => setFailed(true));
-    return () => {
-      gone = true;
-      if (id) loadTurnstile().then((turnstile) => turnstile.remove(id!), () => {});
-    };
-  }, [siteKey, onAnswer]);
-  return (
-    <div className="mt-4 min-h-[65px]">
-      <div ref={box} />
-      {failed && <p className="text-sm text-clay">The security check could not load. Turn off content blockers for this page and reload it.</p>}
-    </div>
   );
 }

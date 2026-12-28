@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { requireRole, requireSameSite } from "@/lib/access";
+import { checkCaptcha } from "@/lib/captcha";
 import { DriveError } from "@/lib/drive";
 import { redirectUri } from "@/lib/google-sign-in";
 import { json, respond } from "@/lib/http";
@@ -10,7 +11,7 @@ import type { AdminView } from "@/lib/types";
 const view = (s: Settings): AdminView => ({
   uploads: s.uploads,
   passcode: { enabled: s.passcode.enabled, isSet: Boolean(s.passcode.hash), role: s.passcode.role },
-  captcha: { enabled: s.captcha.enabled, ready: ready.captcha() },
+  captcha: { enabled: s.captcha.enabled, ready: ready.captcha(), siteKey: process.env.TURNSTILE_SITE_KEY || null },
   google: { enabled: s.google.enabled, ready: ready.google(), newAccounts: s.google.newAccounts, redirectUri: process.env.SITE_URL ? redirectUri() : null },
   members: s.members,
   people: peopleView(s),
@@ -34,6 +35,9 @@ export const PATCH = (req: NextRequest) =>
       if (typeof value !== "boolean") throw bad("Invalid request.");
       return value;
     };
+
+    // It also guards the admin sign-in, so it only goes on after it worked once with these keys.
+    if (body.captcha === true && ready.captcha() && !(await readSettings()).captcha.enabled) await checkCaptcha(body.captchaAnswer);
 
     const saved = await changeSettings(async (draft) => {
       if ("uploads" in body) draft.uploads = flag(body.uploads);

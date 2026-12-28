@@ -1,16 +1,20 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { NextRequest } from "next/server";
-import { cookie } from "@/lib/access";
+import { cookie, requireSameSite } from "@/lib/access";
+import { requireCaptcha } from "@/lib/captcha";
 import { DriveError } from "@/lib/drive";
 import { ATTEMPT_COOKIE, AUTH_PAGE, redirectUri, type Attempt } from "@/lib/google-sign-in";
-import { respond } from "@/lib/http";
+import { json, respond } from "@/lib/http";
 import { seal } from "@/lib/seal";
 import { readSettings, ready } from "@/lib/settings";
 
-/** Sends the visitor to Google. */
-export const GET = (req: NextRequest) =>
+/** Starts a sign-in and returns the address at Google to go to. */
+export const POST = (req: NextRequest) =>
   respond(async () => {
-    if (!(await readSettings()).google.enabled || !ready.google()) throw new DriveError(404, "not_found", "Google sign-in is not in use.");
+    requireSameSite(req);
+    const settings = await readSettings();
+    if (!settings.google.enabled || !ready.google()) throw new DriveError(404, "not_found", "Google sign-in is not in use.");
+    await requireCaptcha(settings, (await req.json().catch(() => null))?.captcha);
     const random = () => randomBytes(32).toString("base64url");
     const attempt: Attempt = { state: random(), nonce: random(), verifier: random() };
     const query = new URLSearchParams({
@@ -24,12 +28,7 @@ export const GET = (req: NextRequest) =>
       code_challenge_method: "S256",
       prompt: "select_account",
     });
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: `${AUTH_PAGE}?${query}`,
-        "Cache-Control": "no-store",
-        "Set-Cookie": cookie(req, ATTEMPT_COOKIE, seal("attempt", attempt, 600), 600),
-      },
-    });
+    const res = json({ url: `${AUTH_PAGE}?${query}` });
+    res.headers.append("Set-Cookie", cookie(req, ATTEMPT_COOKIE, seal("attempt", attempt, 600), 600));
+    return res;
   });

@@ -3,28 +3,32 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Dialog } from "radix-ui";
-import { Activity, ChevronRight, CircleUser, Download, Eye, Images, KeyRound, LayoutDashboard, Link2, LogOut, Menu, MonitorSmartphone, RefreshCw, Upload, Users, X } from "lucide-react";
+import { Activity, ChevronRight, CircleUser, Download, Eye, Images, KeyRound, LayoutDashboard, Link2, LogOut, Map as MapIcon, Menu, MonitorSmartphone, RefreshCw, ShieldCheck, Upload, Users, X } from "lucide-react";
 import { api, ApiError } from "@/lib/client";
 import type { AdminStats, AdminView, Session, LiveView, SignedIn, VisitorsView } from "@/lib/types";
 import { PersonalPasscodes, SharedLinks } from "./admin-access";
 import { Downloads } from "./admin-downloads";
+import { Trips } from "./admin-trips";
 import { Live, LiveTiles } from "./admin-live";
 import { Accounts, SignedInNow, RightNow, Totals, UploadsByPerson, Visitors } from "./admin-people";
 import { field, messageOf, ROLE_NAMES, send, Toggle, when } from "./admin-parts";
 import { Loader, Logo } from "./brand";
 import { ScrollTop } from "./scroll-top";
+import { CAPTCHA_WAIT, useCaptcha } from "./turnstile";
 
 const SECTIONS = [
   { id: "overview", label: "Overview", Icon: LayoutDashboard },
   { id: "live", label: "Live", Icon: Activity },
   { id: "visitors", label: "Visitors", Icon: Eye },
   { id: "links", label: "Shared links", Icon: Link2 },
+  { id: "trips", label: "Trips", Icon: MapIcon },
   { id: "uploads", label: "Uploads", Icon: Upload },
   { id: "downloads", label: "Downloads", Icon: Download },
   { id: "users", label: "Users", Icon: Users },
   { id: "logins", label: "Logged in", Icon: MonitorSmartphone },
   { id: "passcode", label: "Passcode", Icon: KeyRound },
   { id: "google", label: "Google sign-in", Icon: CircleUser },
+  { id: "security", label: "Security check", Icon: ShieldCheck },
 ] as const;
 const LIVE_MS = 4000;
 type Section = (typeof SECTIONS)[number]["id"];
@@ -207,7 +211,7 @@ export function Admin() {
   const switches: { to: Section; label: string; on: boolean }[] = [
     { to: "uploads", label: "Uploads", on: view.uploads },
     { to: "passcode", label: "Passcode", on: view.passcode.enabled },
-    { to: "passcode", label: "Security check", on: view.captcha.enabled },
+    { to: "security", label: "Security check", on: view.captcha.enabled },
     { to: "google", label: "Google sign-in", on: view.google.enabled },
   ];
 
@@ -310,6 +314,13 @@ export function Admin() {
           </>
         )}
 
+        {section === "trips" && (
+          <>
+            <p className="max-w-prose text-muted">Each trip is a folder in your Google Drive. Friends create their own folder in it when they upload. To rename or remove a trip, use Google Drive.</p>
+            <Trips attempt={attempt} />
+          </>
+        )}
+
         {section === "uploads" && (
           <>
             <div className={card}>
@@ -335,7 +346,7 @@ export function Admin() {
 
         {section === "users" && (
           <>
-            <p className="max-w-prose text-muted">People who sign in with Google. {view.google.enabled ? "Decide what each person may do." : "You can add them now. The roles apply once Google sign-in is on."}</p>
+            <p className="max-w-prose text-muted">People who sign in with Google. {view.google.enabled ? "Decide what each person may do." : "You can add them now. The roles apply once Google sign-in is on."} Link a friend who has already uploaded to their folder, and it is chosen for them when they sign in.</p>
             <Accounts view={view} superadmin={superadmin} change={change} />
           </>
         )}
@@ -359,9 +370,6 @@ export function Admin() {
               <PasscodeForm isSet={view.passcode.isSet} save={(newPasscode) => patch({ newPasscode })} />
               <Choice id="passcode-role" label="People with the shared passcode" value={view.passcode.role} options={{ uploader: ROLE_NAMES.uploader, viewer: ROLE_NAMES.viewer }} onChange={(role) => patch({ passcodeRole: role })} />
             </Setting>
-            <Setting title="Security check" text="Cloudflare Turnstile keeps automated programs from guessing the passcode." on={view.captcha.enabled} disabled={!view.captcha.ready && !view.captcha.enabled} onChange={(on) => patch({ captcha: on })}>
-              {!view.captcha.ready && <Missing keys="TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY" />}
-            </Setting>
           </div>
           <PersonalPasscodes people={view.people} change={change} />
           </>
@@ -381,6 +389,8 @@ export function Admin() {
             </Setting>
           </div>
         )}
+
+        {section === "security" && <div className={card}><SecurityCheck captcha={view.captcha} patch={patch} /></div>}
         <ScrollTop />
       </main>
     </div>
@@ -400,6 +410,33 @@ function Setting({ title, text, on, disabled = false, onChange, children }: { ti
       </div>
       {children && <div className="mt-4 grid gap-4">{children}</div>}
     </section>
+  );
+}
+
+/** The check has to work here before it can be turned on, because the admin sign-in uses it too. */
+function SecurityCheck({ captcha: { enabled, ready, siteKey }, patch }: { captcha: AdminView["captcha"]; patch: (body: object) => Promise<boolean> }) {
+  const trial = useCaptcha(enabled || !ready ? null : siteKey);
+  return (
+    <Setting
+      title="Check that visitors are people"
+      text="Cloudflare Turnstile runs on every sign-in: passcodes, Google and the admin page. It keeps automated programs out."
+      on={enabled}
+      disabled={!enabled && (!ready || trial.waiting)}
+      onChange={async (on) => {
+        const done = await patch(on ? { captcha: true, captchaAnswer: trial.answer } : { captcha: false });
+        if (!done || !on) trial.renew();
+        return done;
+      }}
+    >
+      {!ready && <Missing keys="TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY" />}
+      {trial.box && (
+        <div className="max-w-sm">
+          <p className="text-sm text-muted">{trial.waiting ? "The switch unlocks when the check below succeeds. This proves that your keys work." : "The check works. You can turn it on."}</p>
+          {trial.box}
+        </div>
+      )}
+      {enabled && <p className="max-w-prose text-sm text-muted">If you ever cannot get past the check, empty TURNSTILE_SITE_KEY in .env.local on the server and run ./setup-deploy-run.sh. That turns it off.</p>}
+    </Setting>
   );
 }
 
@@ -435,10 +472,11 @@ function PasscodeForm({ isSet, save }: { isSet: boolean; save: (passcode: string
 }
 
 function SignIn({ onDone }: { onDone: () => void }) {
-  const [friends, setFriends] = useState<"open" | "sign-in" | null>(null);
-  useEffect(() => {
-    api<Session>("session").then((session) => setFriends(session.open ? "open" : "sign-in"), () => {});
-  }, []);
+  const [session, setSession] = useState<Session | null>(null);
+  const loadSession = useCallback(() => { api<Session>("session").then(setSession, () => {}); }, []);
+  useEffect(loadSession, [loadSession]);
+  const friends = session && (session.open ? "open" : "sign-in");
+  const captcha = useCaptcha(session?.captchaKey);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -450,13 +488,17 @@ function SignIn({ onDone }: { onDone: () => void }) {
       <p className="mt-2 text-muted">{friends === "open" ? "This is for the admin. Friends can open the trips without signing in." : "This is for the admin."}</p>
       <form className="mt-6" onSubmit={async (e) => {
         e.preventDefault();
+        if (captcha.waiting) return setError(CAPTCHA_WAIT);
         setBusy(true);
         setError(null);
         try {
-          await send("admin/session", "POST", { username, password });
+          await send("admin/session", "POST", { username, password, captcha: captcha.answer });
           onDone();
         } catch (cause) {
           setError(messageOf(cause));
+          captcha.renew();
+          // The check may have been turned on after this page was opened.
+          if (!session?.captchaKey) loadSession();
         }
         setBusy(false);
       }}>
@@ -465,6 +507,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
         <label htmlFor="admin-password" className="mb-1.5 mt-4 block font-semibold">Password</label>
         <input id="admin-password" type="password" required value={password} onChange={(e) => { setPassword(e.target.value); setError(null); }} autoComplete="current-password" aria-invalid={Boolean(error)} aria-describedby={error ? "admin-error" : undefined} className={`h-12 w-full rounded-md border bg-surface px-3.5 text-base ${error ? "border-clay" : "border-line"}`} />
         {error && <p id="admin-error" role="alert" className="mt-1.5 text-sm font-semibold text-clay">{error}</p>}
+        {captcha.box}
         <button type="submit" disabled={busy} className="btn mt-4 w-full bg-forest text-white hover:bg-forest-deep disabled:opacity-60">{busy ? "Checking" : "Sign in"}</button>
       </form>
       <Link href="/" className="mt-6 inline-flex min-h-11 items-center self-start text-sm text-muted underline underline-offset-4 hover:text-ink">{friends === "sign-in" ? "Friends sign in here" : "Back to the trips"}</Link>

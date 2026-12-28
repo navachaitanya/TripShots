@@ -7,7 +7,7 @@ Create one main folder, and inside it one folder per trip. Inside a trip, each p
       SileruTrip           a trip: shown in the sidebar
         Asha               a person: holds what Asha uploads
 
-Friends create their own folder on the upload page. You can also create folders in Google Drive; they appear within
+You can also create trips on the admin page, under **Trips**. Friends create their own folder on the upload page. You can also create folders in Google Drive; they appear within
 about 20 seconds of reloading. You do **not** need to share any of them.
 
 ## 2. Google access (once, about 10 minutes)
@@ -140,8 +140,8 @@ them: `grep ^ADMIN_ .env.local`. On your PC, set both yourself. The password nee
 digits and dashes. After changing either one, run `./setup-deploy-run.sh`; this signs the superadmin out everywhere.
 
 The sidebar has **Overview** (totals), **Live** (what happens right now), **Visitors**, **Shared links** (links made for
-one person), **Uploads** (per person), **Downloads** (on or off for each trip and folder), **Users** (Google accounts and their roles), **Logged in**
-(devices, with sign-out), **Passcode** (shared and personal) and **Google sign-in**. People with the role Admin can manage everything except other admins.
+one person), **Trips** (create new ones), **Uploads** (per person), **Downloads** (on or off for each trip and folder), **Users** (Google accounts and their roles), **Logged in**
+(devices, with sign-out), **Passcode** (shared and personal), **Google sign-in** and **Security check**. People with the role Admin can manage everything except other admins.
 
 Everything is off at first, so anyone with the link can view and upload. Changes on the admin page apply at once:
 
@@ -150,7 +150,7 @@ Everything is off at first, so anyone with the link can view and upload. Changes
 | Uploads | Off: only admins can add files. The gallery stays available. |
 | Downloads | Off for a trip or one folder: friends can view, but only admins can download or share the files. |
 | Shared passcode | Everyone enters one passcode per device. Saving a new one signs everyone out. |
-| Security check | Adds Cloudflare Turnstile to the passcode page. |
+| Security check | Cloudflare Turnstile on every sign-in: passcodes, Google and the admin page. |
 | Google sign-in | People use their Google account. You approve them and set their role. |
 
 With both the passcode and Google sign-in on, either one lets people in.
@@ -163,8 +163,14 @@ With both the passcode and Google sign-in on, either one lets people in.
    `SITE_URL` must be `https://YOUR-DOMAIN`; `setup-deploy-run.sh --domain YOUR-DOMAIN` fills it in.
 4. Run `./setup-deploy-run.sh`, then turn the switch on.
 
-**Security check:** in the Cloudflare dashboard, open **Turnstile**, add a widget for your domain, put its keys in
-`TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, and run `./setup-deploy-run.sh`.
+Under **Users** you can add friends by their Google address before that. Choose **Their folder** for someone who has already
+uploaded: after signing in they appear under that name and their uploads go there.
+
+**Security check:** in the Cloudflare dashboard, open **Turnstile**, add a widget for your domain (mode Managed), put its keys in
+`TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, and run `./setup-deploy-run.sh`. On the admin page, open **Security check**.
+The switch unlocks after the check succeeded there once, so wrong keys cannot lock you out. While the site is open to
+everyone, friends have no sign-in and see no check; the admin sign-in always has it. If you ever cannot get past it, empty
+`TURNSTILE_SITE_KEY` in `.env.local` and run `./setup-deploy-run.sh`, which turns it off.
 
 Settings, the list of logins and playable copies of videos (up to 5 GB) are kept in the Docker volume `tripshots_data`.
 Deleting that volume resets them, which opens the site again.

@@ -107,9 +107,11 @@ const quote = (value: string) => `'${value.replace(/\\/g, "\\\\").replace(/'/g, 
 // ---- Folders ----
 
 const MAX_PEOPLE = 100;
+const MAX_TRIPS = 200;
 let tripCache: { at: number; trips: Trip[] } | null = null;
 // Drive can take a moment to list a new folder, so new ones are added to the list for a while.
-const justCreated = new Map<string, { at: number; tripId: string; folder: Folder }>();
+// `tripId` is null for a trip.
+const justCreated = new Map<string, { at: number; tripId: string | null; folder: Folder }>();
 
 async function subfolders(parents: string[]): Promise<DriveFile[]> {
   const found: DriveFile[] = [];
@@ -138,6 +140,10 @@ export async function listTrips(maxAgeMs = 20_000): Promise<Trip[]> {
   assertConfigured();
   if (tripCache && Date.now() - tripCache.at < maxAgeMs) return tripCache.trips;
   const trips: Trip[] = (await subfolders([rootFolderId()])).map(({ id, name }) => ({ id, name, people: [] }));
+  for (const [id, { at, tripId, folder }] of justCreated) {
+    if (tripId === null && Date.now() - at <= 60_000 && !trips.some((t) => t.id === id)) trips.push({ ...folder, people: [] });
+  }
+  trips.sort(byName);
   for (const { id, name, parents } of await subfolders(trips.map((t) => t.id))) {
     trips.find((t) => parents?.includes(t.id))?.people.push({ id, name });
   }
@@ -181,18 +187,38 @@ export function createPerson(tripId: string, name: string): Promise<Folder> {
     const same = fresh.people.find((p) => byName(p, { id: "", name }) === 0);
     if (same) return same;
     if (fresh.people.length >= MAX_PEOPLE) throw new DriveError(400, "too_many", "This trip has too many folders. Ask the owner to add yours.");
-    const res = await call(`${API}/drive/v3/files?supportsAllDrives=true&fields=id,name`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json; charset=UTF-8" },
-      body: JSON.stringify({ name, mimeType: FOLDER_TYPE, parents: [trip.id] }),
-    });
-    if (!res.ok) throw await toDriveError(res);
-    const created: DriveFile = await res.json();
-    const folder = { id: created.id, name: created.name };
+    const folder = await createFolder(name, trip.id);
     justCreated.set(folder.id, { at: Date.now(), tripId: trip.id, folder });
     fresh.people.push(folder);
     fresh.people.sort(byName);
     return folder;
+  });
+  creating = result.catch(() => {});
+  return result;
+}
+
+async function createFolder(name: string, parent: string): Promise<Folder> {
+  const res = await call(`${API}/drive/v3/files?supportsAllDrives=true&fields=id,name`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json; charset=UTF-8" },
+    body: JSON.stringify({ name, mimeType: FOLDER_TYPE, parents: [parent] }),
+  });
+  if (!res.ok) throw await toDriveError(res);
+  const created: DriveFile = await res.json();
+  return { id: created.id, name: created.name };
+}
+
+export function createTrip(name: string): Promise<Trip> {
+  const result = creating.then(async () => {
+    const trips = await listTrips(0);
+    if (trips.some((t) => byName(t, { id: "", name }) === 0)) throw new DriveError(400, "exists", "There is already a trip with this name.");
+    if (trips.length >= MAX_TRIPS) throw new DriveError(400, "too_many", "There are too many trips.");
+    const folder = await createFolder(name, rootFolderId());
+    justCreated.set(folder.id, { at: Date.now(), tripId: null, folder });
+    const trip = { ...folder, people: [] };
+    trips.push(trip);
+    trips.sort(byName);
+    return trip;
   });
   creating = result.catch(() => {});
   return result;

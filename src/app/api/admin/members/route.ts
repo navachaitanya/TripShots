@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireRole, requireSameSite } from "@/lib/access";
 import { DriveError } from "@/lib/drive";
 import { json, respond } from "@/lib/http";
+import { cleanFolderName } from "@/lib/names";
 import { changeSettings, readSettings } from "@/lib/settings";
 
 const ROLES = ["pending", "viewer", "uploader", "admin", "blocked"];
@@ -15,18 +16,22 @@ async function begin(req: NextRequest) {
   // Admins manage everyone else. Who is an admin is up to the superadmin.
   const isAdmin = (await readSettings()).members.some((m) => m.email === email && m.role === "admin");
   if (!superadmin && (isAdmin || body.role === "admin")) throw new DriveError(403, "forbidden", "Only the superadmin can add, change or remove admins.");
-  return { email, role: body.role };
+  // Left out: the link to a folder stays as it is. null removes it.
+  const folder: string | null | undefined = body.folder === undefined ? undefined : cleanFolderName(body.folder) || null;
+  return { email, role: body.role, folder };
 }
 
-/** Adds a person, or changes what they may do. */
+/** Adds a person, or changes what they may do and which folder is theirs. */
 export const PUT = (req: NextRequest) =>
   respond(async () => {
-    const { email, role } = await begin(req);
+    const { email, role, folder } = await begin(req);
     if (!ROLES.includes(role)) throw new DriveError(400, "bad_request", "Invalid request.");
     const { members } = await changeSettings((draft) => {
       const member = draft.members.find((m) => m.email === email);
-      if (member) member.role = role;
-      else draft.members.push({ email, name: "", role, lastSignIn: null });
+      if (member) {
+        member.role = role;
+        if (folder !== undefined) member.folder = folder;
+      } else draft.members.push({ email, name: "", role, lastSignIn: null, folder: folder ?? null });
     });
     return json({ members });
   });
