@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Download, Film, Image as ImageIcon, Play } from "lucide-react";
+import { Check, Download, Film, Image as ImageIcon, Play } from "lucide-react";
 import { formatDay, formatSize, formatTime, mediaUrl, previewUrl } from "@/lib/client";
 import type { Item } from "@/lib/types";
 
 export type Layout = "thumbnails" | "list";
 
-export function Gallery({ items, layout, onOpen }: { items: Item[]; layout: Layout; onOpen: (index: number) => void }) {
+/** `selected` is null while nothing is being selected. */
+type Selection = { selected: Set<string> | null; onToggle: (ids: string[], on: boolean) => void };
+
+export function Gallery({ items, layout, onOpen, selected, onToggle }: { items: Item[]; layout: Layout; onOpen: (index: number) => void } & Selection) {
   const days: { day: string; entries: { item: Item; index: number }[] }[] = [];
   items.forEach((item, index) => {
     const day = formatDay(item.uploadedAt);
@@ -19,12 +22,15 @@ export function Gallery({ items, layout, onOpen }: { items: Item[]; layout: Layo
     <div className="grid gap-8">
       {days.map(({ day, entries }) => (
         <section key={day} className="min-w-0">
-          <h2 className="mb-3 font-sans text-[15px] font-semibold text-muted">Added {/^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : day}</h2>
-          {layout === "list" ? <Rows entries={entries} onOpen={onOpen} /> : <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 sm:gap-x-3 lg:grid-cols-4 2xl:grid-cols-6">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className="font-sans text-[15px] font-semibold text-muted">Added {/^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : day}</h2>
+            {selected && <DayToggle ids={entries.map(({ item }) => item.id)} selected={selected} onToggle={onToggle} />}
+          </div>
+          {layout === "list" ? <Rows entries={entries} onOpen={onOpen} selected={selected} onToggle={onToggle} /> : <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 sm:gap-x-3 lg:grid-cols-4 2xl:grid-cols-6">
             {entries.map(({ item, index }) => (
               <li key={item.id}>
-                <button type="button" onClick={() => onOpen(index)} className="group block w-full text-left" aria-label={`Open ${item.kind} ${item.name}, added by ${item.uploader ?? "the owner"}`}>
-                  <Thumb item={item} />
+                <button type="button" {...action(item, index, { selected, onToggle, onOpen })} className="group block w-full text-left">
+                  <Thumb item={item} picked={selected ? selected.has(item.id) : undefined} />
                   <span className="mt-1.5 flex items-baseline justify-between gap-2 px-0.5 text-sm">
                     <span className="truncate font-medium">{item.uploader ?? "From Drive"}</span>
                     <time dateTime={item.uploadedAt} className="shrink-0 text-muted">{formatTime(item.uploadedAt)}</time>
@@ -39,13 +45,26 @@ export function Gallery({ items, layout, onOpen }: { items: Item[]; layout: Layo
   );
 }
 
-function Rows({ entries, onOpen }: { entries: { item: Item; index: number }[]; onOpen: (index: number) => void }) {
+/** A tile opens the file, or selects it while selecting. */
+function action(item: Item, index: number, { selected, onToggle, onOpen }: Selection & { onOpen: (index: number) => void }) {
+  const about = `${item.kind} ${item.name}, added by ${item.uploader ?? "the owner"}`;
+  if (!selected) return { onClick: () => onOpen(index), "aria-label": `Open ${about}` };
+  const on = selected.has(item.id);
+  return { onClick: () => onToggle([item.id], !on), "aria-pressed": on, "aria-label": `Select ${about}` };
+}
+
+function DayToggle({ ids, selected, onToggle }: { ids: string[]; selected: Set<string>; onToggle: Selection["onToggle"] }) {
+  const all = ids.every((id) => selected.has(id));
+  return <button type="button" onClick={() => onToggle(ids, !all)} className="-my-2.5 min-h-11 shrink-0 rounded-md px-2.5 text-[15px] font-semibold text-forest hover:bg-moss">{all ? "Deselect day" : "Select day"}</button>;
+}
+
+function Rows({ entries, onOpen, selected, onToggle }: { entries: { item: Item; index: number }[]; onOpen: (index: number) => void } & Selection) {
   return (
     <ul className="divide-y divide-line rounded-md border border-line bg-surface">
       {entries.map(({ item, index }) => (
         <li key={item.id} className="flex items-center gap-1 pr-2">
-          <button type="button" onClick={() => onOpen(index)} className="group flex min-w-0 flex-1 items-center gap-3.5 rounded-md p-2.5 text-left hover:bg-moss" aria-label={`Open ${item.kind} ${item.name}, added by ${item.uploader ?? "the owner"}`}>
-            <span className="w-14 shrink-0"><Thumb item={item} small /></span>
+          <button type="button" {...action(item, index, { selected, onToggle, onOpen })} className="group flex min-w-0 flex-1 items-center gap-3.5 rounded-md p-2.5 text-left hover:bg-moss">
+            <span className="w-14 shrink-0"><Thumb item={item} small picked={selected ? selected.has(item.id) : undefined} /></span>
             <span className="grid min-w-0 flex-1 gap-x-6 lg:grid-cols-[minmax(0,1fr)_10rem_5.500rem_5.500rem] lg:items-center">
               <span className="truncate font-medium">{item.name}</span>
               <span className="truncate text-sm text-muted">{item.uploader ?? "From Drive"}<span className="lg:hidden"> · {formatTime(item.uploadedAt)} · {formatSize(item.size)}</span></span>
@@ -53,7 +72,7 @@ function Rows({ entries, onOpen }: { entries: { item: Item; index: number }[]; o
               <span className="hidden text-right text-sm tabular-nums text-muted lg:block">{formatSize(item.size)}</span>
             </span>
           </button>
-          <a href={`${mediaUrl(item.id)}?download`} download={item.name} className="grid size-11 shrink-0 place-items-center rounded-md text-forest hover:bg-moss" aria-label={`Download original of ${item.name}`}><Download size={19} /></a>
+          {!selected && <a href={`${mediaUrl(item.id)}?download`} download={item.name} className="grid size-11 shrink-0 place-items-center rounded-md text-forest hover:bg-moss" aria-label={`Download original of ${item.name}`}><Download size={19} /></a>}
         </li>
       ))}
     </ul>
@@ -63,7 +82,7 @@ function Rows({ entries, onOpen }: { entries: { item: Item; index: number }[]; o
 const RETRY_MS = [4000, 10_000, 25_000, 60_000];
 
 /** Drive takes a moment to make previews of new files, so try again a few times. */
-function Thumb({ item, small = false }: { item: Item; small?: boolean }) {
+function Thumb({ item, small = false, picked }: { item: Item; small?: boolean; picked?: boolean }) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -72,6 +91,11 @@ function Thumb({ item, small = false }: { item: Item; small?: boolean }) {
 
   return (
     <span className="relative grid aspect-square place-items-center overflow-hidden rounded-sm bg-[#e6ddcb]">
+      {picked !== undefined && (
+        <span className={`absolute inset-0 z-[1] rounded-sm ${picked ? "border-[3px] border-forest bg-forest/20" : ""}`}>
+          <span className={`absolute grid place-items-center rounded-full border-2 border-white ${small ? "right-0.5 top-0.5 size-5" : "right-1.5 top-1.5 size-7"} ${picked ? "bg-forest text-white" : "bg-night/40"}`}>{picked && <Check size={small ? 12 : 16} strokeWidth={3} aria-hidden />}</span>
+        </span>
+      )}
       {state !== "ready" && <Icon size={small ? 20 : 28} className="text-muted" aria-hidden />}
       {state !== "missing" && (
         // eslint-disable-next-line @next/next/no-img-element

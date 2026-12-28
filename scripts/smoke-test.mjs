@@ -2,6 +2,7 @@
 // Usage: node scripts/smoke-test.mjs [address]      Run it against the demo only, because it adds files
 // and switches settings on and off.
 import { createHash, randomBytes } from "node:crypto";
+import { crc32 } from "node:zlib";
 
 const site = process.argv[2] ?? "http://127.0.0.1:3101/TripShots/";
 const api = new URL("api/", site).href;
@@ -18,7 +19,7 @@ const request = async (path, init) => {
 const begin = (file) =>
   request("uploads", { method: "POST", body: JSON.stringify({ folderId: mine?.id, type: "", ...file }) });
 const createFolder = (name, tripId = "folder-1") => request("folders", { method: "POST", body: JSON.stringify({ tripId, name }) });
-let mine;
+let mine, shownPlan;
 
 const folders = await request("folders");
 check("trips are listed", folders.body?.trips?.length > 0, folders);
@@ -53,11 +54,61 @@ for (const [name, size] of [[`it's ${run}.HEIC`, 70_001], [`${run}.MOV`, 12 * 10
   }
   check(`${name} uploads (${interruptions} interruptions)`, Boolean(item) && item.uploader === person, item);
   if (!item) continue;
-  const back = Buffer.from(await (await fetch(`${api}media/${item.id}?download`)).arrayBuffer());
+  const saved = await fetch(`${api}media/${item.id}?download`);
+  const back = Buffer.from(await saved.arrayBuffer());
+  check(`${name} says its size, so browsers can show progress`, Number(saved.headers.get("content-length")) === size && !saved.headers.has("x-file-size"));
   check(`${name} comes back identical`, sha(back) === sha(data));
   const part = await fetch(`${api}media/${item.id}`, { headers: { Range: "bytes=100-199" } });
   check(`${name} supports seeking`, part.status === 206 && (await part.arrayBuffer()).byteLength === 100, part.status);
   check(`${name} is not stored twice`, Boolean((await begin({ name, size })).body.duplicate));
+}
+
+// ---- ZIP downloads ----
+
+/** Reads a ZIP file from its directory at the end, like an unpacking program. */
+function unzip(data) {
+  const end = data.length - 22, files = new Map();
+  if (data.readUInt32LE(end) !== 0x06054b50) return files;
+  let at = data.readUInt32LE(end + 16);
+  for (let n = data.readUInt16LE(end + 10); n > 0; n--) {
+    const [crc, size, name, extra, offset] = [data.readUInt32LE(at + 16), data.readUInt32LE(at + 24), data.readUInt16LE(at + 28), data.readUInt16LE(at + 30), data.readUInt32LE(at + 42)];
+    const start = offset + 30 + data.readUInt16LE(offset + 26) + data.readUInt16LE(offset + 28);
+    const content = data.subarray(start, start + size);
+    files.set(data.toString("utf8", at + 46, at + 46 + name), { content, intact: crc32(content) === crc });
+    at += 46 + name + extra;
+  }
+  return files;
+}
+const plan = (body) => request("downloads", { method: "POST", body: JSON.stringify(body) });
+async function fetchZip(id, part = 1) {
+  const res = await fetch(`${api}downloads/${id}?part=${part}`, { signal: AbortSignal.timeout(60_000) });
+  const data = Buffer.from(await res.arrayBuffer());
+  return { files: unzip(data), sizeRight: Number(res.headers.get("content-length")) === data.length, name: decodeURIComponent(res.headers.get("content-disposition") ?? "") };
+}
+{
+  const store = async (name, data) => {
+    const { ticket } = (await begin({ name, size: data.length })).body;
+    for (let i = 0; i < 5; i++) {
+      const sent = await request("uploads", { method: "PUT", headers: { "x-upload-ticket": ticket, "x-upload-offset": "0" }, body: data });
+      if (sent.body?.done) return sent.body.item;
+    }
+  };
+  const dropped = randomBytes(3_000_000);
+  const item = await store(`drop-${run}.jpg`, dropped);
+  const folder = (await plan({ folderId: mine.id })).body;
+  const zipped = await fetchZip(folder.id);
+  const path = (name) => `Coorg Monsoon Weekend/${person}/${name}`;
+  check("a folder downloads as one ZIP file", folder.parts.length === 1 && zipped.files.size === 3 && zipped.sizeRight && zipped.name.endsWith(`Coorg Monsoon Weekend - ${person}.zip`), [folder.parts, [...zipped.files.keys()], zipped.sizeRight, zipped.name]);
+  check("everything in it is intact", [...zipped.files.values()].every((f) => f.intact));
+  check("a broken connection to Drive is continued", sha(zipped.files.get(path(`drop-${run}.jpg`))?.content ?? "") === sha(dropped));
+  const some = (await plan({ folderId: "folder-1", ids: [item.id, item.id] })).body;
+  check("a selection holds only what was selected", (await fetchZip(some.id)).files.size === 1);
+  const whole = (await plan({ folderId: "folder-4" })).body;
+  const names = [...(await fetchZip(whole.id)).files.keys()];
+  check("all folders download with a folder per person", names.length >= 75 && names.some((n) => n.startsWith("Ladakh Road Trip 2026/Asha/")) && names.some((n) => /^Ladakh Road Trip 2026\/[^/]+$/.test(n)), names.slice(0, 4));
+  check("files outside the trips cannot be put in a ZIP", (await plan({ folderId: "folder-1", ids: ["private-file"] })).status === 404 && (await plan({ folderId: "other-folder" })).status === 404);
+  check("odd download requests are refused", (await plan({ folderId: "folder-1", ids: [] })).status === 400 && (await plan({ folderId: "folder-1", ids: [1] })).status === 400 && (await request("downloads/nothing")).status === 410);
+  shownPlan = some.id;
 }
 
 check("files outside the trips are refused", (await request("media/private-file")).status === 404);
@@ -67,7 +118,7 @@ check("SVG files are refused", (await begin({ name: "a.svg", size: 5, type: "ima
 check("uploads need a person's folder", (await begin({ name: "a.jpg", size: 5, folderId: "folder-1" })).status === 400);
 const inTrip = (await request("items?folder=folder-1")).body.items.filter((i) => i.uploader === person).length;
 const inFolder = (await request(`items?folder=${mine.id}`)).body.items.length;
-check("uploads show in the person's folder and in the trip", inTrip === 2 && inFolder === 2, { inTrip, inFolder });
+check("uploads show in the person's folder and in the trip", inTrip === 3 && inFolder === 3, { inTrip, inFolder });
 check("forged tickets are refused", (await request("uploads", { headers: { "x-upload-ticket": "abcd" } })).status === 410);
 check("nothing can be deleted", (await request("media/private-file", { method: "DELETE" })).status === 405);
 check("the page loads", (await fetch(site)).status === 200);
@@ -107,7 +158,7 @@ const before = (await owner("admin")).body;
 check("everything starts switched off", !before.passcode.enabled && !before.google.enabled && !before.captcha.enabled && before.uploads, before);
 const stats = (await owner("admin/stats?fresh")).body;
 const mineStats = stats?.people.find((p) => p.name === person);
-check("uploads are counted per person", mineStats?.photos === 1 && mineStats.videos === 1 && mineStats.photoBytes === 70_001 && mineStats.videoBytes === 12 * 1024 * 1024 + 7 && Boolean(mineStats.lastUpload), mineStats);
+check("uploads are counted per person", mineStats?.photos === 2 && mineStats.videos === 1 && mineStats.photoBytes === 3_070_001 && mineStats.videoBytes === 12 * 1024 * 1024 + 7 && Boolean(mineStats.lastUpload), mineStats);
 const sum = (key) => stats.people.reduce((n, p) => n + p[key], 0);
 check("the totals match the people", ["photos", "videos", "photoBytes", "videoBytes"].every((key) => stats.total[key] === sum(key)), stats.total);
 check("files are counted once each", stats.total.photos >= 76 && stats.people.some((p) => p.name === null && p.photos === 18), stats.total);
@@ -127,6 +178,7 @@ try {
   const guest = visitor("10.0.0.2");
   const blocked = await statuses(guest);
   check("without the passcode every route is closed", blocked.every((status) => status === 401), blocked);
+  check("without the passcode ZIP files are closed too", (await guest(`downloads/${shownPlan}`)).status === 401 && (await guest("downloads", { method: "POST", body: { folderId: mine.id } })).status === 401);
   check("a ticket opens one file for a TV", (await guest(`media/${sample.id}?t=${sample.ticket}`)).status === 200);
   const other = (await owner(`items?folder=${mine.id}`)).body.items[1];
   check("a ticket does not open another file", (await guest(`media/${other.id}?t=${sample.ticket}`)).status === 401);

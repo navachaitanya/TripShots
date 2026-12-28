@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Dialog } from "radix-ui";
-import { Folder as FolderIcon, FolderPlus, Images, LayoutGrid, List, LogIn, LogOut, Menu, Play, RefreshCw, Upload as UploadIcon, X } from "lucide-react";
-import { api, ApiError } from "@/lib/client";
+import { CheckSquare, Download, Folder as FolderIcon, FolderPlus, Images, LayoutGrid, List, LogIn, LogOut, Menu, Play, RefreshCw, Upload as UploadIcon, X } from "lucide-react";
+import { api, ApiError, formatSize, mediaUrl } from "@/lib/client";
 import { onUploaded, useUploads } from "@/lib/uploads";
 import type { Folder, Item, ItemPage, Session, Trip } from "@/lib/types";
 import { Loader, Logo } from "./brand";
 import { CreateFolder } from "./create-folder";
+import { DownloadDialog, type DownloadRequest } from "./download-dialog";
 import { Gallery, type Layout } from "./gallery";
 import { Gate, restoreAddress } from "./gate";
 import { ShareButton } from "./share-button";
@@ -127,17 +128,21 @@ export function TripShots() {
     />
   );
   const views = canUpload ? (["gallery", "upload"] as const) : (["gallery"] as const);
-  const account = !session.signedIn ? (
-    <div className="mt-auto border-t border-line pt-3">
-      <Link href="/admin" className="flex min-h-11 items-center gap-3 rounded-md px-3.5 font-semibold text-forest hover:bg-[#ebe4d4]"><LogIn size={18} aria-hidden /> Sign in</Link>
-    </div>
-  ) : (
-    <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-2 pt-3 text-sm">
-      <span className="min-w-0 truncate text-muted">{session.name ?? (session.role === "admin" ? "Admin" : "Passcode entered")}</span>
-      <span className="flex shrink-0">
-        {session.role === "admin" && <Link href="/admin" className="inline-flex min-h-11 items-center rounded-md px-2.5 font-semibold text-forest hover:bg-moss">Admin</Link>}
-        <button type="button" onClick={async () => { await api("session", { method: "DELETE" }).catch(() => {}); setMenuOpen(false); load(); }} className="inline-flex min-h-11 items-center gap-2 rounded-md px-2.5 font-semibold text-forest hover:bg-moss"><LogOut size={17} aria-hidden /> Sign out</button>
-      </span>
+  async function signOut() {
+    await api("session", { method: "DELETE" }).catch(() => {});
+    load();
+  }
+  const accountButton = "inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-[15px] font-semibold text-forest hover:bg-moss";
+  const account = session.signedIn
+    ? <button type="button" onClick={signOut} className={accountButton}><LogOut size={17} aria-hidden /> Sign out</button>
+    : <Link href="/admin" className={accountButton}><LogIn size={17} aria-hidden /> Sign in</Link>;
+  const adminLink = session.role === "admin" && <Link href="/admin" className={accountButton}>Admin</Link>;
+  // Phones have the account in the bar at the top instead.
+  const desktopAccount = <div className="hidden items-center md:flex">{adminLink}{account}</div>;
+  const signedInAs = session.signedIn && (
+    <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-3.5 pt-3 text-sm text-muted">
+      <span className="min-w-0 truncate">Signed in{session.name ? ` as ${session.name}` : session.superadmin ? " as superadmin" : " with the passcode"}</span>
+      <span className="md:hidden">{adminLink}</span>
     </div>
   );
   const busy = uploads.some((u) => u.status !== "failed" && !isFinished(u));
@@ -147,11 +152,13 @@ export function TripShots() {
       <aside className="sticky top-0 hidden h-dvh flex-col gap-8 overflow-y-auto border-r border-line px-4 py-6 md:flex">
         <div className="px-2"><Logo /></div>
         {tripList}
-        {account}
+        {signedInAs}
       </aside>
 
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-sand px-4 pb-2 pt-[max(8px,env(safe-area-inset-top))] md:hidden">
         <Logo />
+        <div className="flex items-center gap-1">
+        {account}
         <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
           <Dialog.Trigger className="btn border border-line bg-surface px-3.5"><Menu size={18} aria-hidden /> Trips</Dialog.Trigger>
           <Dialog.Portal>
@@ -162,10 +169,11 @@ export function TripShots() {
                 <Dialog.Close className="grid size-11 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size={20} /></Dialog.Close>
               </div>
               {tripList}
-              {account}
+              {signedInAs}
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
+        </div>
       </header>
 
       <main className="min-w-0 px-4 pb-32 pt-6 md:px-10 md:pt-9">
@@ -173,7 +181,10 @@ export function TripShots() {
           <>
             <div className="flex items-start justify-between gap-4">
               <h1 className="min-w-0 break-words text-3xl font-bold tracking-tight md:text-4xl">{trip.name}</h1>
-              <ShareButton trip={trip} person={person} view={view} />
+              <div className="flex shrink-0 items-center gap-2">
+                <ShareButton trip={trip} person={person} view={view} />
+                {desktopAccount}
+              </div>
             </div>
             <div className="mb-7 mt-5 flex gap-6 border-b border-line" role="group" aria-label="View">
               {views.map((name) => (
@@ -193,11 +204,14 @@ export function TripShots() {
               : <UploadPanel trip={trip} mine={mine} uploads={uploads} onCreate={startCreating} onOpenFolders={() => setMenuOpen(true)} />}
           </>
         ) : (
+          <>
+          <div className="flex justify-end">{desktopAccount}</div>
           <div className="max-w-md pt-10">
             <h1 className="text-3xl font-bold tracking-tight">No trips yet</h1>
             <p className="mt-2 text-muted">Trips appear here when the owner adds a folder for each one in Google Drive.</p>
             <button type="button" onClick={load} className="btn mt-5 bg-forest text-white hover:bg-forest-deep"><RefreshCw size={18} aria-hidden /> Check again</button>
           </div>
+          </>
         )}
         <footer className="mt-14 text-sm text-muted">
           <Link href="/privacy" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-ink">Privacy policy</Link>
@@ -310,6 +324,14 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
     } catch {}
   }
 
+  const [selected, setSelected] = useState<Set<string> | null>(null);
+  const [download, setDownload] = useState<DownloadRequest | null>(null);
+  const toggle = (ids: string[], on: boolean) => setSelected((old) => {
+    const next = new Set(old);
+    ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
+    return next;
+  });
+
   const sentinel = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
 
@@ -354,6 +376,8 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
     return () => observer.disconnect();
   }, [next, loadingMore, error, nearEnd, load]);
 
+  const picked = selected && items ? items.filter((i) => selected.has(i.id)) : [];
+
   const problem = error && (
     <div role="alert" className="mt-6 flex flex-wrap items-center gap-4 rounded-md border border-line bg-surface px-4 py-3">
       <p className="text-clay">{error}</p>
@@ -375,9 +399,23 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
 
   return (
     <>
+      {selected ? (
+        <div role="region" aria-label="Selection" className="sticky top-[calc(max(8px,env(safe-area-inset-top))+52px)] z-10 -mx-4 mb-5 flex items-center gap-1 border-b border-line bg-sand px-4 py-2.5 md:top-0 md:-mx-10 md:px-10">
+          <p role="status" className="mr-auto min-w-0 font-semibold">
+            {picked.length ? `${picked.length} selected` : "Choose photos and videos"}
+            {picked.length > 0 && <span className="block text-sm font-normal text-muted sm:inline sm:text-base"> ({formatSize(picked.reduce((sum, i) => sum + i.size, 0))})</span>}
+          </p>
+          <button type="button" onClick={() => setSelected(null)} className="btn px-3 hover:bg-moss">Cancel</button>
+          {picked.length === 1
+            ? <a href={`${mediaUrl(picked[0].id)}?download`} download={picked[0].name} className="btn bg-forest text-white hover:bg-forest-deep"><Download size={18} aria-hidden /> Download</a>
+            : <button type="button" disabled={!picked.length} onClick={() => setDownload({ folderId: folder.id, title: `Download ${picked.length} files`, ids: picked.map((i) => i.id) })} className="btn bg-forest text-white hover:bg-forest-deep disabled:opacity-45"><Download size={18} aria-hidden /> Download</button>}
+        </div>
+      ) : (
       <div className="mb-7 flex flex-wrap gap-2 max-md:[&>button]:px-3 md:gap-3">
         {onUpload && <button type="button" onClick={onUpload} className="btn bg-forest text-white hover:bg-forest-deep"><UploadIcon size={18} aria-hidden /> Upload yours</button>}
         <button type="button" onClick={() => setOpen({ id: items[0].id, play: true })} className="btn border border-line bg-surface hover:bg-moss"><Play size={18} aria-hidden /> Play slideshow</button>
+        <button type="button" onClick={() => setDownload({ folderId: folder.id, title: `Download ${person ? `${person.name}'s folder` : "all folders"}` })} className="btn border border-line bg-surface hover:bg-moss"><Download size={18} aria-hidden /> {person ? "Download folder" : "Download all"}</button>
+        <button type="button" onClick={() => setSelected(new Set())} className="btn border border-line bg-surface hover:bg-moss"><CheckSquare size={18} aria-hidden /> Select</button>
         <button type="button" onClick={() => { load(null); onRefresh(); }} disabled={loadingMore} className="btn px-3 hover:bg-moss" aria-label="Refresh gallery"><RefreshCw size={18} aria-hidden /></button>
         <div role="group" aria-label="Layout" className="flex rounded-md border border-line bg-surface p-0.5 md:ml-auto">
           {([["thumbnails", "Thumbnails", LayoutGrid], ["list", "List", List]] as const).map(([value, label, Icon]) => (
@@ -385,7 +423,9 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
           ))}
         </div>
       </div>
-      <Gallery items={items} layout={layout} onOpen={(i) => setOpen({ id: items[i].id, play: false })} />
+      )}
+      <Gallery items={items} layout={layout} onOpen={(i) => setOpen({ id: items[i].id, play: false })} selected={selected} onToggle={toggle} />
+      <DownloadDialog request={download} onClose={() => setDownload(null)} />
       <div ref={sentinel} />
       {loadingMore && next && <p role="status" className="py-8 text-center text-muted">Loading more</p>}
       {problem}

@@ -11,6 +11,7 @@ const FOLDER = "application/vnd.google-apps.folder";
 const files = new Map();
 const sessions = new Map();
 let chunks = 0;
+const SEED_DATA = Buffer.alloc(3_400_000, "tripshots");
 
 /** Draws a small landscape as a PNG, to stand in for a photo. */
 function drawPreview(seed) {
@@ -53,7 +54,7 @@ for (let i = 0; i < 75; i++) {
   add({
     id: `seed-photo-${i}`, name: `IMG_${2000 + i}.HEIC`, mimeType: "image/heif", parents: [people[i % 4] ? `person-${i % 4}` : "folder-4"], size: "3400000", scene: i,
     createdTime: new Date(Date.now() - i * 2.2e6 - (i > 11 ? 8.64e7 : 0)).toISOString(),
-    ...(people[i % 4] && { appProperties: { uploader: people[i % 4] } }), data: Buffer.from("x"),
+    ...(people[i % 4] && { appProperties: { uploader: people[i % 4] } }), data: SEED_DATA,
   });
 }
 
@@ -126,6 +127,11 @@ createServer(async (req, res) => {
   if (!f) return send(404, {});
   if (!url.searchParams.has("alt")) return send(200, view(f));
   const m = req.headers.range?.match(/bytes=(\d+)-(\d*)/);
+  if (!m && f.name.startsWith("drop-")) {
+    // Breaks off halfway, to exercise continuing a download.
+    res.writeHead(200, { "Content-Type": f.mimeType, "Content-Length": f.data.length });
+    return res.write(f.data.subarray(0, f.data.length >> 1), () => setTimeout(() => res.destroy(), 50));
+  }
   if (!m) return res.writeHead(200, { "Content-Type": f.mimeType, "Content-Length": f.data.length }).end(f.data);
   const start = Number(m[1]), end = m[2] ? Math.min(Number(m[2]), f.data.length - 1) : f.data.length - 1;
   res.writeHead(206, { "Content-Type": f.mimeType, "Content-Length": end - start + 1, "Content-Range": `bytes ${start}-${end}/${f.data.length}` }).end(f.data.subarray(start, end + 1));

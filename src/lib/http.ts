@@ -15,4 +15,8 @@ export async function respond(run: () => Promise<Response>): Promise<Response> {
   }
 }
 
+/** Makes the browser save the answer under this name. */
+export const attachment = (name: string, kind = "attachment") =>
+  `${kind}; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`;
+
 export const json = (data: unknown) => Response.json(data, { headers: { "Cache-Control": "no-store" } });

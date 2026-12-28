@@ -130,6 +130,8 @@ export function Admin() {
     setState("sign-in");
   }
 
+  const signOutButton = <button type="button" onClick={signOut} className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-[15px] font-semibold text-forest hover:bg-moss"><LogOut size={17} aria-hidden /> Sign out</button>;
+
   const menu = (
     <>
       <nav aria-label="Admin sections">
@@ -148,7 +150,6 @@ export function Admin() {
       </nav>
       <div className="mt-auto grid gap-1 border-t border-line pt-3">
         <Link href="/" className="flex min-h-11 items-center gap-3 rounded-md px-3 hover:bg-[#ebe4d4]"><Images size={19} className="shrink-0 text-muted" aria-hidden /> View the trips</Link>
-        <button type="button" onClick={signOut} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left hover:bg-[#ebe4d4]"><LogOut size={19} className="shrink-0 text-muted" aria-hidden /> Sign out</button>
         <p className="truncate px-3 pt-1 text-sm text-muted">Signed in as {superadmin ? "superadmin" : visitor.name ?? visitor.email}</p>
       </div>
     </>
@@ -177,6 +178,8 @@ export function Admin() {
 
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-sand px-4 pb-2 pt-[max(8px,env(safe-area-inset-top))] md:hidden">
         <Link href="/" className="rounded-sm" aria-label="TripShots home"><Logo /></Link>
+        <div className="flex items-center gap-1">
+        {signOutButton}
         <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
           <Dialog.Trigger className="btn border border-line bg-surface px-3.5"><Menu size={18} aria-hidden /> Menu</Dialog.Trigger>
           <Dialog.Portal>
@@ -190,12 +193,16 @@ export function Admin() {
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
+        </div>
       </header>
 
-      <main className="min-w-0 max-w-5xl px-4 pb-24 pt-6 md:px-10 md:pt-9">
+      <main className="min-w-0 px-4 pb-24 pt-6 md:px-10 md:pt-9">
         <div className="mb-7 flex items-center justify-between gap-4">
           <h1 className="text-3xl font-bold tracking-tight md:text-4xl">{title}</h1>
-          <button type="button" onClick={refresh} disabled={refreshing} className="btn shrink-0 border border-line bg-surface px-3.5 hover:bg-moss disabled:opacity-60"><RefreshCw size={18} aria-hidden className={refreshing ? "motion-safe:animate-spin" : ""} /> Refresh</button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={refresh} disabled={refreshing} className="btn shrink-0 border border-line bg-surface px-3.5 hover:bg-moss disabled:opacity-60"><RefreshCw size={18} aria-hidden className={refreshing ? "motion-safe:animate-spin" : ""} /> Refresh</button>
+            <div className="hidden md:block">{signOutButton}</div>
+          </div>
         </div>
         {error && <p role="alert" className="mb-6 rounded-md border border-clay bg-surface px-4 py-3 font-semibold text-clay">{error}</p>}
 

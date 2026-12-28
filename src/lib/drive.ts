@@ -7,7 +7,7 @@ const TEST_BASE = process.env.GOOGLE_API_BASE;
 const API = TEST_BASE ?? "https://www.googleapis.com";
 const TOKEN_URL = TEST_BASE ? `${TEST_BASE}/token` : "https://oauth2.googleapis.com/token";
 
-const FILE_FIELDS = "id,name,mimeType,size,createdTime,appProperties,thumbnailLink,parents,trashed";
+const FILE_FIELDS = "id,name,mimeType,size,createdTime,modifiedTime,appProperties,thumbnailLink,parents,trashed";
 const FOLDER_TYPE = "application/vnd.google-apps.folder";
 
 export class DriveError extends Error {
@@ -16,12 +16,13 @@ export class DriveError extends Error {
   }
 }
 
-type DriveFile = {
+export type DriveFile = {
   id: string;
   name: string;
   mimeType: string;
   size?: string;
   createdTime: string;
+  modifiedTime?: string;
   appProperties?: Record<string, string>;
   thumbnailLink?: string;
   parents?: string[];
@@ -236,6 +237,25 @@ export async function listItems(folderId: string, pageToken: string | null): Pro
   return { items: files.map(toItem), nextPageToken: page.nextPageToken ?? null };
 }
 
+/** All photos and videos that are directly in these folders. */
+export async function listFolderFiles(folders: string[]): Promise<DriveFile[]> {
+  const files: DriveFile[] = [];
+  for (let i = 0; i < folders.length; i += 40) {
+    let pageToken = "";
+    do {
+      const page = await list({
+        q: `(${inParents(folders.slice(i, i + 40))}) and trashed = false and (mimeType contains 'image/' or mimeType contains 'video/')`,
+        fields: "nextPageToken,files(id,name,mimeType,size,createdTime,modifiedTime,parents)",
+        pageSize: "1000",
+        ...(pageToken && { pageToken }),
+      });
+      files.push(...page.files.filter((f) => isMedia(f.mimeType) && f.parents?.[0]));
+      pageToken = page.nextPageToken ?? "";
+    } while (pageToken);
+  }
+  return files;
+}
+
 export type StoredFile = { folderId: string; video: boolean; size: number; uploadedAt: string };
 type Stored = { at: number; trips: Trip[]; files: StoredFile[] };
 let storedCache: Stored | null = null;
@@ -247,24 +267,7 @@ export async function listStoredFiles(fresh: boolean): Promise<Stored> {
   storedPending ??= (async () => {
     const trips = await listTrips(3_000);
     const folders = trips.flatMap((t) => [t.id, ...t.people.map((p) => p.id)]);
-    const files: StoredFile[] = [];
-    for (let i = 0; i < folders.length; i += 40) {
-      const group = folders.slice(i, i + 40);
-      let pageToken = "";
-      do {
-        const page = await list({
-          q: `(${inParents(group)}) and trashed = false and (mimeType contains 'image/' or mimeType contains 'video/')`,
-          fields: "nextPageToken,files(id,mimeType,size,createdTime,parents)",
-          pageSize: "1000",
-          ...(pageToken && { pageToken }),
-        });
-        for (const f of page.files) {
-          const folderId = f.parents?.find((id) => group.includes(id));
-          if (folderId && isMedia(f.mimeType)) files.push({ folderId, video: f.mimeType.startsWith("video/"), size: Number(f.size ?? 0), uploadedAt: f.createdTime });
-        }
-        pageToken = page.nextPageToken ?? "";
-      } while (pageToken);
-    }
+    const files = (await listFolderFiles(folders)).map((f) => ({ folderId: f.parents![0], video: f.mimeType.startsWith("video/"), size: Number(f.size ?? 0), uploadedAt: f.createdTime }));
     return (storedCache = { at: Date.now(), trips, files });
   })().finally(() => {
     storedPending = null;

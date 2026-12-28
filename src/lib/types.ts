@@ -46,6 +46,9 @@ export type AdminView = {
   members: { email: string; name: string; role: MemberRole; lastSignIn: string | null }[];
 };
 
+/** ZIP files that are ready to be downloaded */
+export type DownloadPlan = { id: string; parts: { files: number; bytes: number }[] };
+
 type Amounts = { photos: number; videos: number; photoBytes: number; videoBytes: number };
 
 /** `name` is null for files that are not in a person's folder. */

@@ -44,5 +44,7 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
 - Access (built 2026-12-28, all off until the owner turns them on at /TripShots/admin): shared passcode, Google
   sign-in with roles (viewer, uploader, admin), Turnstile, and a switch that closes uploads. Superadmin is
   ADMIN_USERNAME and ADMIN_PASSWORD in .env.local; only the superadmin manages other admins. Signed links let TVs load files while the site is protected.
+- Bulk download (2026-12-28): a folder, all folders or a selection as ZIP files of about 2 GB each, streamed from
+  Drive without storing anything on the server. Files are stored unchanged inside.
 - Admin panel (2026-12-28): totals and uploads per person (counted in Drive, person = folder name), logins with
   device and last activity (kept in sessions.json, can be ended), users, passcode, Google sign-in.
