@@ -23,7 +23,7 @@ jobs:
     # Skipped until the server address is set, and never run from another branch.
     if: vars.DEPLOY_HOST != '' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Deploy over SSH
         env:

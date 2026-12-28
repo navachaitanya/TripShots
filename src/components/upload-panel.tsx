@@ -2,7 +2,8 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import { Check, CircleAlert, Copy, Film, FolderHeart, FolderOpen, FolderPlus, Image as ImageIcon, Images, RotateCw, X } from "lucide-react";
-import { formatDay, formatSize, formatTime } from "@/lib/client";
+import { formatDay, formatSize, formatTime, formatDuration } from "@/lib/client";
+import type { Estimate } from "@/lib/estimate";
 import { addFiles, canRetry, clearFinished, isFinished, removeUpload, retryFailed, type Upload } from "@/lib/uploads";
 import { mediaType } from "@/lib/media-types";
 import type { Folder, Trip } from "@/lib/types";
@@ -10,10 +11,10 @@ import type { Folder, Trip } from "@/lib/types";
 // Naming HEIC here asks iPhones to hand over the original instead of a JPEG copy.
 const ACCEPT = "image/*,video/*,image/heic,image/heif,.heic,.heif,.dng,.mov,.mp4";
 
-type PanelProps = { trip: Trip; mine: Folder | null; uploads: Upload[]; onCreate: () => void; onOpenFolders: () => void };
+type PanelProps = { trip: Trip; mine: Folder | null; uploads: Upload[]; estimate: Estimate | null; onCreate: () => void; onOpenFolders: () => void };
 
 /** The folder itself is chosen in the sidebar, which phones open with onOpenFolders. */
-export function UploadPanel({ trip, mine, uploads, onCreate, onOpenFolders }: PanelProps) {
+export function UploadPanel({ trip, mine, uploads, estimate, onCreate, onOpenFolders }: PanelProps) {
   const [missing, setMissing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const chooser = useRef<HTMLDivElement>(null);
@@ -106,7 +107,7 @@ export function UploadPanel({ trip, mine, uploads, onCreate, onOpenFolders }: Pa
         <p className="mt-4 text-sm text-ochre">Files cannot be deleted here after they are uploaded.</p>
       </div>
 
-      <div ref={queue} className="scroll-mt-20 empty:hidden md:scroll-mt-6"><UploadList uploads={uploads} onChooseAgain={() => filesInput.current?.click()} /></div>
+      <div ref={queue} className="scroll-mt-20 empty:hidden md:scroll-mt-6"><UploadList uploads={uploads} estimate={estimate} onChooseAgain={() => filesInput.current?.click()} /></div>
 
       <details className="rounded-md border border-line bg-surface px-4">
         <summary className="py-3 font-semibold">Keep full quality and location on your phone</summary>
@@ -127,6 +128,8 @@ export function totals(uploads: Upload[]) {
   return { count: valid.length, finished: valid.filter(isFinished).length, failed: uploads.length - valid.length, percent: percentOf(sent, total, valid.every(isFinished)) };
 }
 
+export const timeLeft = ({ seconds }: Estimate) => { const text = `${formatDuration(seconds)} left`; return text[0].toUpperCase() + text.slice(1); };
+
 /** Never shows 100% before Drive has confirmed the file. */
 const percentOf = (sent: number, total: number, finished: boolean) => (finished ? 100 : total ? Math.min(99, Math.floor((sent / total) * 100)) : 0);
 
@@ -138,7 +141,7 @@ export function ProgressBar({ percent, label }: { percent: number; label: string
   );
 }
 
-function UploadList({ uploads, onChooseAgain }: { uploads: Upload[]; onChooseAgain: () => void }) {
+function UploadList({ uploads, estimate, onChooseAgain }: { uploads: Upload[]; estimate: Estimate | null; onChooseAgain: () => void }) {
   if (!uploads.length) return null;
   const { count, finished, failed, percent } = totals(uploads);
   const lost = uploads.filter((u) => u.needsFile).length;
@@ -155,7 +158,7 @@ function UploadList({ uploads, onChooseAgain }: { uploads: Upload[]; onChooseAga
           {finished > 0 && <button type="button" className="btn px-3 text-forest hover:bg-moss" onClick={clearFinished}>Clear finished</button>}
         </div>
       </div>
-      {count > 0 && <div className="mb-3 mt-1"><ProgressBar percent={percent} label="All uploads" /></div>}
+      {count > 0 && <div className="mb-3 mt-1"><ProgressBar percent={percent} label="All uploads" />{estimate && <p className="mt-1.5 text-sm tabular-nums text-muted">{timeLeft(estimate)}, {formatSize(estimate.rate)}/s</p>}</div>}
       {lost > 0 && (
         <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-clay bg-surface px-4 py-3">
           <p className="min-w-0 flex-1 basis-60">Your device closed {lost === 1 ? "1 file" : `${lost} files`} before {lost === 1 ? "it was" : "they were"} uploaded. Choose {lost === 1 ? "it" : "them"} again and the upload continues where it stopped.</p>

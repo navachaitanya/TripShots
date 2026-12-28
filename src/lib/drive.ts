@@ -1,5 +1,6 @@
 import "server-only";
 import { linkTicket } from "./access";
+import { dateInName, extensionOf, numberInName, type Sort } from "./sort";
 import type { Folder, Item, ItemPage, Trip } from "./types";
 
 // GOOGLE_API_BASE is only set for local testing against scripts/mock-drive.mjs.
@@ -28,6 +29,7 @@ export type DriveFile = {
   parents?: string[];
   trashed?: boolean;
   sha256Checksum?: string;
+  imageMediaMetadata?: { time?: string };
 };
 
 function rootFolderId(): string {
@@ -238,15 +240,69 @@ export async function listItems(folderId: string, pageToken: string | null): Pro
   return { items: files.map(toItem), nextPageToken: page.nextPageToken ?? null };
 }
 
+const SORTED_MS = 60_000;
+const PAGE = 60;
+const sortedCache = new Map<string, { at: number; files: Promise<DriveFile[]> }>();
+
+/** When it was taken, as local time: from the camera data, else the file name, else the date of the file itself. */
+function takenAt(file: DriveFile, zone: number): string {
+  const camera = file.imageMediaMetadata?.time?.match(/^(\d{4})[:-](\d\d)[:-](\d\d)[ T](\d\d:\d\d:\d\d)/);
+  if (camera && camera[1] > "1970") return `${camera[1]}-${camera[2]}-${camera[3]}T${camera[4]}`;
+  return dateInName(file.name) ?? new Date(Date.parse(file.modifiedTime ?? file.createdTime) - zone * 60_000).toISOString().slice(0, 19);
+}
+
+/** Everything in a folder in the wanted order, one page at a time. Drive itself cannot sort like this. */
+export async function listSorted(folderId: string, sort: Sort, after: string | null, zone: number): Promise<ItemPage> {
+  const { trip, person } = await requirePlace(folderId);
+  let cached = sortedCache.get(folderId);
+  if (!cached || Date.now() - cached.at > SORTED_MS) {
+    cached = { at: Date.now(), files: listFolderFiles(person ? [person.id] : [trip.id, ...trip.people.map((p) => p.id)], `${FILE_FIELDS},imageMediaMetadata/time`) };
+    for (const [key, { at }] of sortedCache) if (Date.now() - at > SORTED_MS) sortedCache.delete(key);
+    sortedCache.set(folderId, cached);
+    cached.files.catch(() => sortedCache.delete(folderId));
+  }
+  const files = await cached.files;
+
+  const names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  const keyOf: Record<Sort["by"], (f: DriveFile) => string | number | null> = {
+    added: (f) => f.createdTime,
+    taken: (f) => takenAt(f, zone),
+    namedate: (f) => dateInName(f.name),
+    name: () => null,
+    number: (f) => numberInName(f.name),
+    size: (f) => Number(f.size ?? 0),
+    type: (f) => `${f.mimeType.startsWith("video/") ? 1 : 0}${extensionOf(f.name)}`,
+  };
+  const turn = sort.dir === "asc" ? 1 : -1;
+  const rows = files.map((file) => ({ file, key: keyOf[sort.by](file) }));
+  rows.sort((a, b) => {
+    // Files without the date or number come last in both directions.
+    if ((a.key === null) !== (b.key === null)) return a.key === null ? 1 : -1;
+    const order = a.key === null || a.key === b.key ? 0 : a.key < b.key! ? -1 : 1;
+    // Equal ones follow by name, which only turns around when the name is what is sorted by.
+    return order * turn || names.compare(a.file.name, b.file.name) * (sort.by === "name" ? turn : 1) || a.file.id.localeCompare(b.file.id);
+  });
+
+  // Continues after the last shown file, so new uploads in between do not shift the pages.
+  const from = after ? rows.findIndex((r) => r.file.id === after) + 1 : 0;
+  const page = rows.slice(from, from + PAGE);
+  page.forEach(({ file }) => remember(file));
+  const dated = sort.by === "taken" || sort.by === "namedate";
+  return {
+    items: page.map(({ file, key }) => ({ ...toItem(file), ...(dated && key !== null && { date: String(key) }) })),
+    nextPageToken: from + PAGE < rows.length ? page.at(-1)!.file.id : null,
+  };
+}
+
 /** All photos and videos that are directly in these folders. */
-export async function listFolderFiles(folders: string[]): Promise<DriveFile[]> {
+export async function listFolderFiles(folders: string[], fields = "id,name,mimeType,size,createdTime,modifiedTime,parents,sha256Checksum"): Promise<DriveFile[]> {
   const files: DriveFile[] = [];
   for (let i = 0; i < folders.length; i += 40) {
     let pageToken = "";
     do {
       const page = await list({
         q: `(${inParents(folders.slice(i, i + 40))}) and trashed = false and (mimeType contains 'image/' or mimeType contains 'video/')`,
-        fields: "nextPageToken,files(id,name,mimeType,size,createdTime,modifiedTime,parents,sha256Checksum)",
+        fields: `nextPageToken,files(${fields})`,
         pageSize: "1000",
         ...(pageToken && { pageToken }),
       });
@@ -278,6 +334,21 @@ export async function listStoredFiles(fresh: boolean): Promise<Stored> {
 }
 
 /** File metadata, after checking the file is a photo or video inside one of the trips. */
+let space: { at: number; value: { used: number; limit: number | null } | null } | null = null;
+
+/** How full the owner's Google account is. An extra, so null when Google does not say. */
+export async function driveSpace() {
+  if (space && Date.now() - space.at < 5 * 60_000) return space.value;
+  const value = await call(`${API}/drive/v3/about?fields=storageQuota(limit,usage)`, { signal: AbortSignal.timeout(5000) }).then(
+    async (res) => {
+      const quota = res.ok ? (await res.json()).storageQuota : null;
+      return quota?.usage ? { used: Number(quota.usage), limit: quota.limit ? Number(quota.limit) : null } : null;
+    },
+  ).catch(() => null);
+  space = { at: Date.now(), value };
+  return value;
+}
+
 export async function requireFile(id: string): Promise<DriveFile> {
   if (!/^[\w-]{5,200}$/.test(id)) throw new DriveError(404, "not_found", "File not found.");
   const cached = metaCache.get(id);
@@ -451,6 +522,7 @@ export async function putChunk(uri: string, contentRange: string, chunk: ArrayBu
   if (res.ok) {
     const file: DriveFile = await res.json();
     remember(file);
+    sortedCache.clear();
     // Counts new uploads at once, without asking Drive for everything again.
     if (file.parents?.[0] && storedCache && !storedCache.files.some((f) => f.id === file.id)) storedCache.files.push(toStored(file));
     if (file.parents?.[0]) folderIndexes.get(file.parents[0])?.files.set(file.id, toKnown(file));

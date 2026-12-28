@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Dialog } from "radix-ui";
-import { CheckSquare, Download, Film, Folder as FolderIcon, FolderPlus, Image as ImageIcon, Images, LayoutGrid, List, LogIn, LogOut, Menu, Play, RefreshCw, Upload as UploadIcon, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckSquare, Download, Film, Folder as FolderIcon, FolderPlus, Image as ImageIcon, Images, LayoutGrid, List, LogIn, LogOut, Menu, Play, RefreshCw, Share2, Upload as UploadIcon, X } from "lucide-react";
 import { api, ApiError, formatSize, mediaUrl } from "@/lib/client";
 import { useActivity } from "@/lib/activity";
+import { useEstimate } from "@/lib/estimate";
+import { DEFAULT_SORT, readSort, SORTS, type Sort, type SortKey } from "@/lib/sort";
 import { isFinished, onUploaded, resumeUploads, useUploads } from "@/lib/uploads";
 import type { Count, Counts, Folder, Item, ItemPage, Session, Social, Trip } from "@/lib/types";
 import { Loader, Logo } from "./brand";
@@ -14,14 +16,17 @@ import { DuplicateDialog } from "./duplicate-dialog";
 import { DownloadDialog, type DownloadRequest } from "./download-dialog";
 import { Gallery, type Layout } from "./gallery";
 import { Gate, restoreAddress } from "./gate";
+import { ScrollTop } from "./scroll-top";
+import { MAX_SEND, SendDialog } from "./send-dialog";
 import { ShareButton } from "./share-button";
 import { PeopleDialog } from "./people-dialog";
-import { ProgressBar, totals, UploadPanel } from "./upload-panel";
+import { ProgressBar, timeLeft, totals, UploadPanel } from "./upload-panel";
 import { Viewer } from "./viewer";
 
 type View = "gallery" | "upload";
 const LOADER_MS = 1300;
 const LAYOUT_KEY = "tripshots.layout";
+const SORT_KEY = "tripshots.sort";
 const folderKey = (tripId: string) => `tripshots.folder.${tripId}`;
 
 const messageOf = (error: unknown) => (error instanceof ApiError ? error.message : "Something went wrong.");
@@ -41,6 +46,7 @@ export function TripShots() {
   /** The named link that was opened, so the owner sees who came through it. */
   const [link, setLink] = useState<string | null>(null);
   const uploads = useUploads();
+  const estimate = useEstimate(uploads);
 
   // The numbers are an extra: the page works without them, so a failure stays silent.
   const loadCounts = useCallback(() => {
@@ -90,9 +96,10 @@ export function TripShots() {
     } catch {}
   }, [tripId]);
 
-  const left = uploads.filter((u) => u.status !== "failed" && !isFinished(u)).length;
+  const open = uploads.filter((u) => u.status !== "failed" && !isFinished(u));
+  const sending = { total: uploads.filter((u) => u.status !== "failed").length, left: open.length, failed: uploads.length - uploads.filter((u) => u.status !== "failed").length, bytesLeft: open.reduce((sum, u) => sum + Math.max(0, u.size - u.sent), 0) };
   const myFolder = trips?.find((t) => t.id === tripId)?.people.find((p) => p.id === mineId)?.id ?? null;
-  useActivity(Boolean(trips && session?.role), view, myFolder, left, link);
+  useActivity(Boolean(trips && session?.role), view, myFolder, sending, link);
 
   // Interrupted uploads go on as soon as the visitor may upload.
   const mayUpload = Boolean(trips) && (session?.role === "uploader" || session?.role === "admin");
@@ -235,7 +242,7 @@ export function TripShots() {
                   <TripGallery key={person?.id ?? trip.id} trip={trip} person={person} onUpload={canUpload ? () => show(trip.id, null, "upload") : null} onRefresh={refreshTrips} />
                 </>
               )
-              : <UploadPanel trip={trip} mine={mine} uploads={uploads} onCreate={startCreating} onOpenFolders={() => setMenuOpen(true)} />}
+              : <UploadPanel trip={trip} mine={mine} uploads={uploads} estimate={estimate} onCreate={startCreating} onOpenFolders={() => setMenuOpen(true)} />}
           </>
         ) : (
           <>
@@ -263,11 +270,13 @@ export function TripShots() {
       )}
 
       <DuplicateDialog uploads={uploads} />
+      <ScrollTop raised={view === "gallery" && (busy || progress.failed > 0)} />
 
       {trip && view === "gallery" && (busy || progress.failed > 0) && (
         <button type="button" onClick={() => show(trip.id, null, "upload")} className="fixed inset-x-4 bottom-[max(16px,env(safe-area-inset-bottom))] z-30 rounded-md border border-line bg-surface px-4 py-3 text-left shadow-[0_8px_28px_rgb(28_42_34/0.18)] md:left-auto md:right-8 md:w-80">
           <span className="mb-2 flex justify-between text-[15px] font-semibold"><span>{busy ? `Uploading ${progress.finished} of ${progress.count}` : `${progress.failed} not uploaded. Open to fix`}</span><span className="tabular-nums">{progress.percent}%</span></span>
           <ProgressBar percent={progress.percent} label="All uploads" />
+          {busy && estimate && <span className="mt-1.5 block text-sm tabular-nums text-muted">{timeLeft(estimate)}</span>}
         </button>
       )}
     </div>
@@ -377,6 +386,24 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
     } catch {}
   }
 
+  // This part only ever runs in the browser, so the saved order can be read right away.
+  const [sort, setSort] = useState<Sort>(() => {
+    try {
+      return readSort(localStorage.getItem(SORT_KEY));
+    } catch {
+      return DEFAULT_SORT;
+    }
+  });
+  const order = `${sort.by}-${sort.dir}`;
+  const isDefault = order === `${DEFAULT_SORT.by}-${DEFAULT_SORT.dir}`;
+
+  function changeSort(next: Sort) {
+    setSort(next);
+    try {
+      localStorage.setItem(SORT_KEY, `${next.by}-${next.dir}`);
+    } catch {}
+  }
+
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const [download, setDownload] = useState<DownloadRequest | null>(null);
   const toggle = (ids: string[], on: boolean) => setSelected((old) => {
@@ -385,53 +412,73 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
     return next;
   });
 
+  /** Files to be passed to another app */
+  const [sending, setSending] = useState<Item[] | null>(null);
   /** The file whose viewers and reactions are shown */
   const [people, setPeople] = useState<Item | null>(null);
   const setSocial = useCallback((id: string, social: Social) => setItems((old) => old && old.map((i) => (i.id === id ? { ...i, social } : i))), []);
 
+  const selectingAll = useRef(false);
   const sentinel = useRef<HTMLDivElement>(null);
-  const alive = useRef(true);
+  /** Counts the requests, so a late answer for an earlier order is ignored. */
+  const round = useRef(0);
 
-  const load = useCallback(async (page: string | null) => {
+  /** Resolves with the page, or with nothing when it failed or is not needed any more. */
+  const load = useCallback(async (page: string | null): Promise<ItemPage | undefined> => {
+    const mine = ++round.current;
     setError(null);
     setLoadingMore(true);
     try {
-      const query = new URLSearchParams({ folder: folder.id, ...(page && { page }) });
+      const query = new URLSearchParams({ folder: folder.id, ...(!isDefault && { sort: order, zone: String(new Date().getTimezoneOffset()) }), ...(page && { page }) });
       const result = await api<ItemPage>(`items?${query}`);
-      if (!alive.current) return;
+      if (mine !== round.current) return;
       setItems((old) => {
         const known = page ? (old ?? []) : [];
         const ids = new Set(known.map((i) => i.id));
         return [...known, ...result.items.filter((i) => !ids.has(i.id))];
       });
       setNext(result.nextPageToken);
+      return result;
     } catch (cause) {
-      if (alive.current) setError(messageOf(cause));
+      if (mine === round.current) setError(messageOf(cause));
     } finally {
-      if (alive.current) setLoadingMore(false);
+      if (mine === round.current) setLoadingMore(false);
     }
-  }, [folder.id]);
+  }, [folder.id, order, isDefault]);
 
   useEffect(() => {
-    alive.current = true;
     load(null);
-    return () => void (alive.current = false);
+    return () => void round.current++;
   }, [load]);
 
   useEffect(() => onUploaded((id, item) => {
-    if (id === folder.id || (!person && trip.people.some((p) => p.id === id))) setItems((old) => old && [item, ...old.filter((i) => i.id !== item.id)]);
-  }), [folder.id, person, trip.people]);
+    if (id === folder.id || (!person && trip.people.some((p) => p.id === id))) setItems((old) => (old && (isDefault || !old.length) ? [item, ...old.filter((i) => i.id !== item.id)] : old));
+  }), [folder.id, person, trip.people, isDefault]);
 
   const index = open && items ? items.findIndex((i) => i.id === open.id) : -1;
   const nearEnd = index >= 0 && !!items && index >= items.length - 5;
 
   useEffect(() => {
-    if (!next || loadingMore || error) return;
+    if (!next || loadingMore || error || selectingAll.current) return;
     if (nearEnd) return void load(next);
     const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && load(next), { rootMargin: "800px" });
     if (sentinel.current) observer.observe(sentinel.current);
     return () => observer.disconnect();
   }, [next, loadingMore, error, nearEnd, load]);
+
+  async function selectAll() {
+    if (selectingAll.current || !items) return;
+    selectingAll.current = true;
+    toggle(items.map((i) => i.id), true);
+    let page = next;
+    while (page) {
+      const result = await load(page);
+      if (!result) break;
+      toggle(result.items.map((i) => i.id), true);
+      page = result.nextPageToken;
+    }
+    selectingAll.current = false;
+  }
 
   const picked = selected && items ? items.filter((i) => selected.has(i.id)) : [];
 
@@ -459,13 +506,15 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
       {selected ? (
         <div role="region" aria-label="Selection" className="sticky top-[calc(max(8px,env(safe-area-inset-top))+52px)] z-10 -mx-4 mb-5 flex items-center gap-1 border-b border-line bg-sand px-4 py-2.5 md:top-0 md:-mx-10 md:px-10">
           <p role="status" className="mr-auto min-w-0 font-semibold">
-            {picked.length ? `${picked.length} selected` : "Choose photos and videos"}
+            {picked.length ? `${picked.length} selected` : <>Choose<span className="hidden sm:inline"> photos and videos</span></>}
             {picked.length > 0 && <span className="block text-sm font-normal text-muted sm:inline sm:text-base"> ({formatSize(picked.reduce((sum, i) => sum + i.size, 0))})</span>}
           </p>
-          <button type="button" onClick={() => setSelected(null)} className="btn px-3 hover:bg-moss">Cancel</button>
+          <button type="button" onClick={() => setSelected(null)} className="btn px-2.5 hover:bg-moss">Cancel</button>
+          <button type="button" onClick={selectAll} className="btn px-2.5 text-forest hover:bg-moss">All</button>
+          <button type="button" disabled={!picked.length || picked.length > MAX_SEND} title={picked.length > MAX_SEND ? `Share at most ${MAX_SEND} files at once` : undefined} onClick={() => setSending(picked)} className="btn border border-line bg-surface px-3 hover:bg-moss disabled:opacity-45" aria-label="Share the selected files"><Share2 size={18} aria-hidden /><span className="hidden sm:inline">Share</span></button>
           {picked.length === 1
-            ? <a href={`${mediaUrl(picked[0].id)}?download`} download={picked[0].name} className="btn bg-forest text-white hover:bg-forest-deep"><Download size={18} aria-hidden /> Download</a>
-            : <button type="button" disabled={!picked.length} onClick={() => setDownload({ folderId: folder.id, title: `Download ${picked.length} files`, ids: picked.map((i) => i.id) })} className="btn bg-forest text-white hover:bg-forest-deep disabled:opacity-45"><Download size={18} aria-hidden /> Download</button>}
+            ? <a href={`${mediaUrl(picked[0].id)}?download`} download={picked[0].name} className="btn bg-forest px-3 text-white hover:bg-forest-deep" aria-label="Download the selected file"><Download size={18} aria-hidden /><span className="hidden sm:inline">Download</span></a>
+            : <button type="button" disabled={!picked.length} onClick={() => setDownload({ folderId: folder.id, title: `Download ${picked.length} files`, ids: picked.map((i) => i.id) })} className="btn bg-forest px-3 text-white hover:bg-forest-deep disabled:opacity-45" aria-label="Download the selected files"><Download size={18} aria-hidden /><span className="hidden sm:inline">Download</span></button>}
         </div>
       ) : (
       <div className="mb-7 flex flex-wrap gap-2 max-md:[&>button]:px-3 md:gap-3">
@@ -474,19 +523,28 @@ function TripGallery({ trip, person, onUpload, onRefresh }: { trip: Trip; person
         <button type="button" onClick={() => setDownload({ folderId: folder.id, title: `Download ${person ? `${person.name}'s folder` : "all folders"}` })} className="btn border border-line bg-surface hover:bg-moss"><Download size={18} aria-hidden /> {person ? "Download folder" : "Download all"}</button>
         <button type="button" onClick={() => setSelected(new Set())} className="btn border border-line bg-surface hover:bg-moss"><CheckSquare size={18} aria-hidden /> Select</button>
         <button type="button" onClick={() => { load(null); onRefresh(); }} disabled={loadingMore} className="btn px-3 hover:bg-moss" aria-label="Refresh gallery"><RefreshCw size={18} aria-hidden /></button>
-        <div role="group" aria-label="Layout" className="flex rounded-md border border-line bg-surface p-0.5 md:ml-auto">
+        <div role="group" aria-label="Order" className="flex rounded-md border border-line bg-surface md:ml-auto">
+          <select aria-label="Sort by" value={sort.by} onChange={(e) => { const by = e.target.value as SortKey; changeSort({ by, dir: SORTS[by].first }); }} className="h-11 rounded-l-md bg-transparent pl-3 pr-1 text-[15px] font-semibold">
+            {(Object.keys(SORTS) as SortKey[]).map((key) => <option key={key} value={key}>{SORTS[key].label}</option>)}
+          </select>
+          <button type="button" onClick={() => changeSort({ ...sort, dir: sort.dir === "asc" ? "desc" : "asc" })} className="flex h-11 items-center gap-1.5 rounded-r-md border-l border-line px-3 text-[15px] text-muted hover:bg-moss" aria-label={`${SORTS[sort.by][sort.dir === "asc" ? "up" : "down"]}. Turn the order around`}>
+            {sort.dir === "asc" ? <ArrowUp size={17} aria-hidden /> : <ArrowDown size={17} aria-hidden />} {SORTS[sort.by][sort.dir === "asc" ? "up" : "down"]}
+          </button>
+        </div>
+        <div role="group" aria-label="Layout" className="flex rounded-md border border-line bg-surface p-0.5">
           {([["thumbnails", "Thumbnails", LayoutGrid], ["list", "List", List]] as const).map(([value, label, Icon]) => (
             <button key={value} type="button" aria-pressed={layout === value} onClick={() => changeLayout(value)} className={`flex h-10 items-center gap-2 rounded-sm px-3 text-[15px] font-semibold ${layout === value ? "bg-moss text-forest-deep" : "text-muted hover:text-ink"}`}><Icon size={18} aria-hidden /> {label}</button>
           ))}
         </div>
       </div>
       )}
-      <Gallery items={items} layout={layout} onOpen={(i) => setOpen({ id: items[i].id, play: false })} selected={selected} onToggle={toggle} onPeople={setPeople} />
+      <Gallery items={items} sort={sort} layout={layout} onOpen={(i) => setOpen({ id: items[i].id, play: false })} selected={selected} onToggle={toggle} onPeople={setPeople} />
       <DownloadDialog request={download} onClose={() => setDownload(null)} />
       <div ref={sentinel} />
       {loadingMore && next && <p role="status" className="py-8 text-center text-muted">Loading more</p>}
       {problem}
-      {open && index >= 0 && <Viewer items={items} index={index} autoPlay={open.play} onIndex={(i) => setOpen({ ...open, id: items[i].id })} onClose={() => setOpen(null)} onSocial={setSocial} onPeople={setPeople} />}
+      {open && index >= 0 && <Viewer items={items} index={index} autoPlay={open.play} onIndex={(i) => setOpen({ ...open, id: items[i].id })} onClose={() => setOpen(null)} onSocial={setSocial} onPeople={setPeople} onSend={(item) => setSending([item])} />}
+      <SendDialog items={sending} onClose={() => setSending(null)} />
       <PeopleDialog item={people} onClose={() => setPeople(null)} />
     </>
   );

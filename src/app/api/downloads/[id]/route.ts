@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireRole } from "@/lib/access";
 import { openPart } from "@/lib/downloads";
 import { attachment, respond } from "@/lib/http";
+import { counted } from "@/lib/live";
 import { noteDownload } from "@/lib/social";
 import { zip, zipSize } from "@/lib/zip";
 
@@ -11,7 +12,7 @@ export const GET = (req: NextRequest, ctx: RouteContext<"/api/downloads/[id]">) 
     await requireRole(req, "viewer");
     const { id } = await ctx.params;
     const { name, entries } = openPart(id, Number(req.nextUrl.searchParams.get("part") ?? 1));
-    await noteDownload(req, entries.length);
+    await noteDownload(req, entries.length, entries.length === 1 ? entries[0].path.split("/").pop()! : name, zipSize(entries));
     const stop = new AbortController();
     const pieces = zip(entries, AbortSignal.any([req.signal, stop.signal]));
     // Reads only as fast as the visitor downloads, so memory use stays small.
@@ -30,7 +31,7 @@ export const GET = (req: NextRequest, ctx: RouteContext<"/api/downloads/[id]">) 
         stop.abort();
       },
     });
-    return new Response(body, {
+    return new Response(counted(req, body, { name, files: entries.length, size: zipSize(entries) }), {
       headers: {
         "Content-Type": "application/zip",
         "X-File-Size": String(zipSize(entries)),

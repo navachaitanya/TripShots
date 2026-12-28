@@ -89,6 +89,32 @@ for (const [name, size] of [[`it's ${run}.HEIC`, 70_001], [`${run}.MOV`, 12 * 10
   mine = previous;
 }
 
+{
+  const previous = mine;
+  mine = (await createFolder(`Sorted ${run}`, "folder-3")).body.folder;
+  const files = [["IMG_10.jpg", 500], ["img_9.jpg", 900], ["20261220_143001.mp4", 700], ["VID-20261224-WA0003.mp4", 100], ["beach.png", 300], ["20260231_9.jpg", 200]];
+  for (const [name, size] of files) {
+    const data = randomBytes(size);
+    const { ticket } = (await begin({ name, size, lastModified: Date.UTC(2026, 11, 22) })).body;
+    for (let i = 0, done; i < 5 && !done; i++) done = (await request("uploads", { method: "PUT", headers: { "x-upload-ticket": ticket, "x-upload-offset": "0" }, body: data })).body?.done;
+  }
+  const order = async (sort) => (await request(`items?folder=${mine.id}&sort=${sort}`)).body.items.map((i) => i.name);
+  const sameAs = (list, indexes) => JSON.stringify(list) === JSON.stringify(indexes.map((i) => files[i][0]));
+  const results = { "size-asc": [3, 5, 4, 0, 2, 1], "size-desc": [1, 2, 0, 4, 5, 3], "name-asc": [2, 5, 4, 1, 0, 3].sort((a, b) => files[a][0].localeCompare(files[b][0], undefined, { numeric: true, sensitivity: "base" })), "namedate-asc": [2, 3] , "taken-asc": [2], "added-asc": [0, 1, 2, 3, 4, 5] };
+  for (const [sort, wanted] of Object.entries(results)) {
+    const got = await order(sort);
+    check(`sorting by ${sort}`, got.length === 6 && sameAs(got.slice(0, wanted.length), wanted), got);
+  }
+  const numbers = await order("number-asc"), down = await order("number-desc"), types = await order("type-asc");
+  check("sorting by number puts files without one last", numbers.indexOf("VID-20261224-WA0003.mp4") === 0 && numbers.indexOf("img_9.jpg") < numbers.indexOf("IMG_10.jpg") && numbers.at(-1) === "beach.png" && down.at(-1) === "beach.png", [numbers, down]);
+  check("sorting by type puts photos before videos", types.slice(4).every((n) => n.endsWith(".mp4")) && types[3] === "beach.png", types);
+  const taken = (await request("items?folder=folder-4&sort=taken-desc")).body;
+  const rest = (await request(`items?folder=folder-4&sort=taken-desc&page=${taken.nextPageToken}`)).body;
+  const dates = [...taken.items, ...rest.items].map((i) => i.date);
+  check("the date taken is sorted across pages without gaps", new Set([...taken.items, ...rest.items].map((i) => i.id)).size === 75 && dates.every((d, i) => d && (!i || d <= dates[i - 1])), dates.slice(0, 5));
+  mine = previous;
+}
+
 const countOf = async () => (await request("counts")).body?.counts?.[mine.id];
 check("photos and videos are counted per folder", JSON.stringify(await countOf()) === JSON.stringify({ photos: 1, videos: 1 }), await countOf());
 
@@ -212,6 +238,13 @@ await activity(other2, { view: "gallery", left: 0 });
   check("an old video format gets a playable copy", copy.state === "ready", copy);
   const part = await fetch(`${api}playable/${item.id}/file`, { headers: { Range: "bytes=4-7" } });
   check("the copy is an MP4 that supports seeking", part.status === 206 && (await part.text()) === "ftyp" && part.headers.get("content-length") === "4", part.status);
+  let small;
+  for (let i = 0; i < 40 && !["ready", "failed"].includes(small?.state); i++) {
+    if (i) await new Promise((resolve) => setTimeout(resolve, 500));
+    small = (await request(`playable/${item.id}?small`, { method: "POST" })).body;
+  }
+  const sent = await fetch(`${api}playable/${item.id}/file?small&share`);
+  check("a video gets a smaller copy for sharing", small.state === "ready" && sent.status === 200 && (await sent.arrayBuffer()).byteLength > 500, small);
   check("copies are only made of videos in the trips", (await request(`playable/${sample.id}`, { method: "POST" })).status === (sample.kind === "video" ? 200 : 400) && (await request("playable/private-file", { method: "POST" })).status === 404);
   converted = item;
 }
@@ -269,6 +302,39 @@ check("the admin sees who is viewing and uploading", busy?.doing === "uploading"
   check("only admins can remove links", (await ravi("admin/links", { method: "DELETE", body: { id: linkId } })).status === 403);
   await owner("admin/links", { method: "DELETE", body: { id: linkId } });
   check("a removed link takes its name away", (await ravi(`social/${sample.id}`)).body.people.find((p) => p.own).name === null);
+}
+{
+  // An upload that is half done, an open video and a slow download must show on the live page.
+  const watcher = visitor("10.0.0.51");
+  await watcher("session");
+  const big = 20 * 1024 * 1024;
+  const half = (await begin({ name: `live-${run}.mp4`, size: big })).body;
+  let sent;
+  for (let i = 0; i < 5 && !sent?.body?.received; i++) sent = await request("uploads", { method: "PUT", headers: { "x-upload-ticket": half.ticket, "x-upload-offset": "0" }, body: randomBytes(8 * 1024 * 1024) });
+  await activity(watcher, { view: "upload", folderId: mine.id, left: 3, total: 10, failed: 2, bytesLeft: 5000, item: converted.id, playing: true });
+  await social(watcher, { view: true });
+  const slow = await fetch(`${api}downloads/${(await plan({ folderId: "folder-1" })).body.id}?part=1`);
+  const reader = slow.body.getReader();
+  await reader.read();
+  const live = (await owner("admin/live")).body;
+  const file = live.uploads.flatMap((u) => u.files).find((f) => f.name === `live-${run}.mp4`);
+  check("the live page shows an upload with its progress", file?.received === 8 * 1024 * 1024 && file.size === big && !file.stalled && live.up > 0, live.uploads);
+  check("the live page shows how far a person is", live.uploads.some((u) => u.name === person && u.total === 10 && u.left === 3 && u.failed === 2), live.uploads);
+  check("the live page shows who plays a video", live.watching.some((w) => w.name === person && w.file === converted.name && w.kind === "video" && w.playing), live.watching);
+  check("the live page shows a download", live.downloads.some((d) => d.files > 1 && d.sent > 0 && d.sent < d.size), live.downloads);
+  check("the live page lists recent activity", ["visited", "viewed", "reacted", "folder", "downloaded"].every((what) => live.events.some((e) => e.what === what)), live.events);
+  check("the live page shows free space", live.drive?.limit > live.drive?.used && live.disk?.total > 0, [live.drive, live.disk]);
+  check("the live page holds no visitor ids", !JSON.stringify(live).includes('"visitor"'));
+  const status = await request("status");
+  check("the server can tell that people are busy", status.body?.busy === true && /[1-9] uploading.*1 downloading, 1 playing/.test(status.body.text) && live.workload.playing === 1, status.body);
+  check("the status is not given to the outside", (await request("status", { headers: { "x-real-ip": "10.0.0.1" } })).status === 404);
+  await reader.cancel();
+  await activity(watcher, { view: "gallery", left: 0, item: "private-file" });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const after = (await owner("admin/live")).body;
+  check("a stopped download leaves the live page", after.downloads.length === 0, after.downloads);
+  check("files outside the trips are not shown as open", !after.watching.some((w) => w.name === person), after.watching);
+  check("the live page is for admins", (await watcher("admin/live")).status === 403);
 }
 const signedIn = async () => (await owner("admin/sessions")).body.sessions;
 check("the superadmin is listed as logged in", (await signedIn()).some((s) => s.own && s.kind === "owner"));

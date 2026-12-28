@@ -3,16 +3,19 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Dialog, Switch } from "radix-ui";
-import { ChevronRight, CircleUser, Eye, Images, KeyRound, LayoutDashboard, Link2, LogOut, Menu, MonitorSmartphone, RefreshCw, Upload, Users, X } from "lucide-react";
+import { Activity, ChevronRight, CircleUser, Eye, Images, KeyRound, LayoutDashboard, Link2, LogOut, Menu, MonitorSmartphone, RefreshCw, Upload, Users, X } from "lucide-react";
 import { api, ApiError } from "@/lib/client";
-import type { AdminStats, AdminView, Session, SignedIn, VisitorsView } from "@/lib/types";
+import type { AdminStats, AdminView, Session, LiveView, SignedIn, VisitorsView } from "@/lib/types";
 import { PersonalPasscodes, SharedLinks } from "./admin-access";
+import { Live, LiveTiles } from "./admin-live";
 import { Accounts, SignedInNow, RightNow, Totals, UploadsByPerson, Visitors } from "./admin-people";
 import { field, messageOf, ROLE_NAMES, send, when } from "./admin-parts";
 import { Loader, Logo } from "./brand";
+import { ScrollTop } from "./scroll-top";
 
 const SECTIONS = [
   { id: "overview", label: "Overview", Icon: LayoutDashboard },
+  { id: "live", label: "Live", Icon: Activity },
   { id: "visitors", label: "Visitors", Icon: Eye },
   { id: "links", label: "Shared links", Icon: Link2 },
   { id: "uploads", label: "Uploads", Icon: Upload },
@@ -21,6 +24,7 @@ const SECTIONS = [
   { id: "passcode", label: "Passcode", Icon: KeyRound },
   { id: "google", label: "Google sign-in", Icon: CircleUser },
 ] as const;
+const LIVE_MS = 4000;
 type Section = (typeof SECTIONS)[number]["id"];
 const card = "divide-y divide-line rounded-lg border border-line bg-surface";
 
@@ -31,6 +35,8 @@ export function Admin() {
   const [statsError, setStatsError] = useState<string | null>(null);
   const [sessions, setSessions] = useState<SignedIn[]>([]);
   const [visitors, setVisitors] = useState<VisitorsView | null>(null);
+  const [live, setLive] = useState<LiveView | null>(null);
+  const [liveOld, setLiveOld] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [section, setSection] = useState<Section>("overview");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -50,6 +56,22 @@ export function Admin() {
   const loadVisitors = useCallback(() => {
     api<VisitorsView>("admin/visitors").then(setVisitors, () => {});
   }, []);
+  const loadLive = useCallback(() => api<LiveView>("admin/live").then((next) => { setLive(next); setLiveOld(false); }, () => setLiveOld(true)), []);
+  const showsLive = state === "ready" && (section === "live" || section === "overview");
+  useEffect(() => {
+    if (!showsLive) return;
+    let timer: ReturnType<typeof setTimeout>, gone = false;
+    // The next request starts after the last one ended, so a slow connection does not pile them up.
+    const next = async () => {
+      if (document.visibilityState === "visible") await loadLive();
+      if (!gone) timer = setTimeout(next, LIVE_MS);
+    };
+    next();
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, [showsLive, loadLive]);
   // Keeps "right now" up to date while the page is open.
   useEffect(() => {
     if (state !== "ready") return;
@@ -87,6 +109,7 @@ export function Admin() {
     setRefreshing(true);
     setError(null);
     loadVisitors();
+    loadLive();
     if (await load()) await loadStats(true);
     setRefreshing(false);
   }
@@ -225,7 +248,15 @@ export function Admin() {
 
         {section === "overview" && (
           <>
-            {visitors && <RightNow visitors={visitors} />}
+            {live && (
+              <section aria-labelledby="now" className="mb-10">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h2 id="now" className="text-xl font-bold tracking-tight">Right now</h2>
+                  <button type="button" onClick={() => go("live")} className="inline-flex min-h-11 items-center gap-1 rounded-md px-2.5 text-[15px] font-semibold text-forest hover:bg-moss">See details <ChevronRight size={17} aria-hidden /></button>
+                </div>
+                <LiveTiles live={live} />
+              </section>
+            )}
             <h2 className="mb-4 text-xl font-bold tracking-tight">In Google Drive</h2>
             {stats && !statsError ? (
               <>
@@ -252,6 +283,14 @@ export function Admin() {
             </ul>
           </>
         )}
+
+        {section === "live" && (live ? (
+          <>
+            {liveOld && <p role="alert" className="mb-4 font-semibold text-ochre">The connection was interrupted. These numbers may be old.</p>}
+            <Live live={live} />
+            <p className="mt-6 text-sm text-muted">Updates every few seconds. Speeds are an average of the last 30 seconds.</p>
+          </>
+        ) : <div className="grid justify-center py-12"><Loader label="Looking at the site" /></div>)}
 
         {section === "visitors" && visitors && (
           <>
@@ -332,6 +371,7 @@ export function Admin() {
             </Setting>
           </div>
         )}
+        <ScrollTop />
       </main>
     </div>
   );

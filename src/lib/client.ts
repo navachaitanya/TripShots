@@ -14,7 +14,24 @@ export function errorFrom(status: number, text: string): ApiError {
   return new ApiError(status, body.code ?? "network", body.message ?? "The connection was interrupted.");
 }
 
+/** While the site is being updated it is away for some seconds. Reading again shortly after hides that. */
+const AGAIN_MS = [1000, 2000, 4000, 6000];
+/** Errors from TripShots itself carry a code. Without one, the answer came from the web server in front of it. */
+const isAway = (error: unknown) => error instanceof ApiError && error.code === "network" && [0, 502, 503, 504].includes(error.status);
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const reads = !init?.method || init.method === "GET";
+  for (let i = 0; ; i++) {
+    try {
+      return await once<T>(path, init);
+    } catch (error) {
+      if (!reads || i >= AGAIN_MS.length || !isAway(error) || !navigator.onLine) throw error;
+      await new Promise((resolve) => setTimeout(resolve, AGAIN_MS[i]));
+    }
+  }
+}
+
+async function once<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${BASE}/api/${path}`, { cache: "no-store", ...init });
@@ -34,6 +51,13 @@ export function formatSize(bytes: number): string {
   if (bytes < 1e6) return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
   if (bytes < 1e9) return `${(bytes / 1e6).toFixed(1)} MB`;
   return `${(bytes / 1e9).toFixed(2)} GB`;
+}
+
+export function formatDuration(seconds: number): string {
+  if (seconds < 60) return "less than a minute";
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 60) return `about ${minutes} min`;
+  return `about ${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
 }
 
 export const formatTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });

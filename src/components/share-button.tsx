@@ -71,6 +71,15 @@ function ShareForm({ trip, person, view }: ShareProps) {
     }
   }
 
+  /** Opens another site or the mail app with the link filled in. */
+  function openIn(app: "whatsapp" | "telegram" | "email") {
+    const url = makeLink();
+    const text = view === "upload" ? `Add your photos and videos from ${trip.name}` : `Photos and videos from ${trip.name}`;
+    const both = encodeURIComponent(`${text}: ${url}`);
+    if (app === "email") location.href = `mailto:?subject=${encodeURIComponent(text)}&body=${both}`;
+    else window.open(app === "whatsapp" ? `https://wa.me/?text=${both}` : `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+  }
+
   async function share() {
     setError(null);
     const url = makeLink();
@@ -94,6 +103,12 @@ function ShareForm({ trip, person, view }: ShareProps) {
         {phone && <button type="submit" className="btn flex-1 bg-forest text-white hover:bg-forest-deep"><Share2 size={18} aria-hidden /> Share</button>}
         <button type={phone ? "button" : "submit"} onClick={phone ? copy : undefined} className={`btn flex-1 ${phone ? "border border-line bg-surface hover:bg-moss" : "bg-forest text-white hover:bg-forest-deep"}`}>{copied ? <Check size={18} aria-hidden /> : <Copy size={18} aria-hidden />} {copied ? "Link copied" : "Copy link"}</button>
       </div>
+      {!phone && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {([["whatsapp", "WhatsApp"], ["telegram", "Telegram"], ["email", "Email"]] as const).map(([app, label]) => <button key={app} type="button" onClick={() => openIn(app)} className="btn flex-1 border border-line bg-surface px-3 hover:bg-moss">{label}</button>)}
+        </div>
+      )}
+      {view === "gallery" && <p className="mt-4 text-sm text-muted">To send the photos themselves, close this, choose Select and then Share.</p>}
       <span role="status" className="sr-only">{copied ? "Link copied" : ""}</span>
       {error && <p role="alert" className="mt-3 text-sm font-semibold text-clay">{error}</p>}
       {manual && <input readOnly autoFocus aria-label="Link to copy" value={manual} onFocus={(e) => e.target.select()} className="mt-3 h-11 w-full rounded-md border border-line bg-white px-3 text-base" />}

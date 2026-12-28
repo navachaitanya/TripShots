@@ -4,8 +4,10 @@
 #   bash setup-deploy-run.sh                               first time, and for every update
 #   bash setup-deploy-run.sh --domain www.example.com      also connects nginx (needed once)
 #   bash setup-deploy-run.sh --no-pull                     deploys the code as it is now
+#   bash setup-deploy-run.sh --now                         does not wait for people who are busy
 #
 # It pulls the newest code, builds the image, restarts the container and checks that it works.
+# Before the restart it waits, at most 20 minutes, until nobody uploads, downloads or plays a video.
 # If the new version does not start, the previous one is put back.
 set -euo pipefail
 
@@ -15,6 +17,8 @@ die() { printf '\nError: %s\n' "$*" >&2; exit 1; }
 DOCKER=(docker)
 DOMAIN=""
 PULL=yes
+WAIT=yes
+MAX_WAIT=${TRIPSHOTS_MAX_WAIT:-1200}
 
 install_docker() {
   command -v docker >/dev/null && docker compose version >/dev/null 2>&1 && return
@@ -48,7 +52,7 @@ pull_code() {
   before=$(git rev-parse HEAD)
   git pull --ff-only || die "The newest code could not be pulled. If files were changed on this server, 'git status' lists them."
   # Continue with the new version of this script if it was updated.
-  if [[ "$(git rev-parse HEAD)" != "$before" ]]; then exec bash "$PWD/setup-deploy-run.sh" --no-pull ${DOMAIN:+--domain "$DOMAIN"}; fi
+  if [[ "$(git rev-parse HEAD)" != "$before" ]]; then exec bash "$PWD/setup-deploy-run.sh" --no-pull $([[ "$WAIT" == yes ]] || echo --now) ${DOMAIN:+--domain "$DOMAIN"}; fi
 }
 
 setting() { sed -n "s/^$1=//p" .env.local | tail -n 1 | tr -d '\r'; }
@@ -99,6 +103,25 @@ compose() { "${DOCKER[@]}" compose -f compose.yaml "$@"; }
 # Older versions of Compose have no time limit of their own.
 start_and_wait() { timeout --foreground 120 "${DOCKER[@]}" compose -f compose.yaml up -d --no-build --wait; }
 
+# The new version is already built, so the site is only away for the seconds of the restart.
+wait_until_quiet() {
+  [[ "$WAIT" == yes ]] || return 0
+  local reply text last="" until=$((SECONDS + MAX_WAIT))
+  while true; do
+    # No answer means that nothing runs yet, or a version that cannot tell.
+    reply=$(curl -s --max-time 10 "http://127.0.0.1:${TRIPSHOTS_PORT:-3100}/TripShots/api/status") || return 0
+    [[ "$reply" == '{"busy":true'* ]] || return 0
+    [[ -n "$last" ]] || say "Waiting until nobody is busy (--now skips this)"
+    text=$(sed -n 's/.*"text":"\([^"]*\)".*/\1/p' <<< "$reply")
+    if [[ "$text" != "$last" ]]; then echo "$text"; last=$text; fi
+    if (( SECONDS >= until )); then
+      echo "Not waiting any longer. Uploads continue by themselves after the restart."
+      return 0
+    fi
+    sleep 5
+  done
+}
+
 deploy() {
   local had_previous=no
   if "${DOCKER[@]}" image inspect tripshots:latest >/dev/null 2>&1; then
@@ -108,6 +131,8 @@ deploy() {
   say "Building TripShots"
   warn_low_memory
   compose build --pull || die "The build failed. The running version was not changed."
+  compose pull -q db || die "The database image could not be downloaded. The running version was not changed."
+  wait_until_quiet
   say "Starting TripShots"
   if ! start_and_wait; then
     compose logs --tail 40 app || true
@@ -124,8 +149,10 @@ deploy() {
 check_drive() {
   local port reply
   port=${TRIPSHOTS_PORT:-3100}
-  if reply=$(curl -sS --max-time 20 "http://127.0.0.1:$port/TripShots/api/folders") && [[ "$reply" == '{"folders"'* ]]; then
+  if reply=$(curl -sS --max-time 20 "http://127.0.0.1:$port/TripShots/api/folders") && [[ "$reply" == '{"trips"'* ]]; then
     echo "Google Drive is connected."
+  elif [[ "$reply" == *'"sign_in"'* ]]; then
+    echo "TripShots runs and asks visitors to sign in."
   else
     echo "Warning: TripShots runs, but Google Drive did not answer as expected: ${reply:-no reply}"
     echo "Check the values in .env.local, then run this script again."
@@ -168,7 +195,8 @@ main() {
     case "$1" in
       --domain) DOMAIN=${2:-}; [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || die "--domain needs a name such as www.example.com"; shift 2 ;;
       --no-pull) PULL=no; shift ;;
-      -h|--help) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 0 ;;
+      --now) WAIT=no; shift ;;
+      -h|--help) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 0 ;;
       *) die "Unknown option: $1" ;;
     esac
   done

@@ -9,5 +9,5 @@ export const POST = (req: NextRequest, ctx: RouteContext<"/api/playable/[id]">) 
   respond(async () => {
     requireSameSite(req);
     await requireRole(req, "viewer");
-    return json(await preparePlayable(await requireFile((await ctx.params).id)));
+    return json(await preparePlayable(await requireFile((await ctx.params).id), req.nextUrl.searchParams.has("small")));
   });

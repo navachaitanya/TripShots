@@ -3,11 +3,13 @@ import type { NextRequest } from "next/server";
 import { noteFolder, requireRole, requireSameSite } from "@/lib/access";
 import { createUploadSession, DriveError, placeUpload, putChunk, requirePlace } from "@/lib/drive";
 import { json, respond } from "@/lib/http";
+import { noteSending } from "@/lib/live";
 import { mediaType } from "@/lib/media-types";
 import { seal, unseal } from "@/lib/seal";
 import { noteUpload } from "@/lib/social";
 
-type Ticket = { uri: string; size: number };
+/** Tickets from before the live page have no name and folder. */
+type Ticket = { uri: string; size: number; name?: string; folder?: string };
 const WEEK = 7 * 86_400;
 
 const MAX_CHUNK = 16 * 1024 * 1024;
@@ -55,13 +57,16 @@ export const POST = (req: NextRequest) =>
     const modified = Number(body.lastModified);
     const lastModified = modified > 0 && modified <= 8.64e15 ? modified : null;
     const uri = await createUploadSession({ folderId: folder.id, name: place.name, originalName: name, size, type, uploader: shorten(folder.name), lastModified });
-    return json({ ticket: seal("upload", { uri, size }, WEEK), name: place.name });
+    const ticket: Ticket = { uri, size, name: place.name, folder: folder.name };
+    noteSending(req, ticket, 0);
+    return json({ ticket: seal("upload", ticket, WEEK), name: place.name });
   });
 
 /** Passes one chunk to Drive unchanged. */
 export const PUT = (req: NextRequest) =>
   respond(async () => {
-    const { uri, size } = await openTicket(req);
+    const ticket = await openTicket(req);
+    const { uri, size } = ticket;
     const start = Number(req.headers.get("x-upload-offset"));
     const declared = Number(req.headers.get("content-length"));
     if (!(declared > 0 && declared <= MAX_CHUNK)) throw bad("Invalid chunk size.");
@@ -69,15 +74,18 @@ export const PUT = (req: NextRequest) =>
     if (chunk.byteLength !== declared) throw new DriveError(502, "drive_unavailable", "The connection dropped.");
     if (!Number.isSafeInteger(start) || start < 0 || start + chunk.byteLength > size) throw bad("Invalid chunk.");
     const state = await putChunk(uri, `bytes ${start}-${start + chunk.byteLength - 1}/${size}`, chunk);
-    if (state.done) await noteUpload(req, state.item.id);
+    noteSending(req, ticket, state.done ? null : state.received, chunk.byteLength);
+    if (state.done) await noteUpload(req, state.item);
     return json(state);
   });
 
 /** Says how much of the file Drive already has, so an interrupted upload can continue. */
 export const GET = (req: NextRequest) =>
   respond(async () => {
-    const { uri, size } = await openTicket(req);
+    const ticket = await openTicket(req);
+    const { uri, size } = ticket;
     const state = await putChunk(uri, `bytes */${size}`, null);
-    if (state.done) await noteUpload(req, state.item.id);
+    noteSending(req, ticket, state.done ? null : state.received);
+    if (state.done) await noteUpload(req, state.item);
     return json(state);
   });

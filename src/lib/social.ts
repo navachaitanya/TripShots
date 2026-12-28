@@ -1,82 +1,42 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { readFile, rename } from "node:fs/promises";
-import { join } from "node:path";
 import type { NextRequest } from "next/server";
 import { cookie } from "./access";
+import { sql } from "./db";
 import { DriveError } from "./drive";
 import { seal, unseal } from "./seal";
 import { deviceName } from "./sessions";
-import { DATA_DIR, writeData } from "./store";
-import { REACTIONS, type Reaction, type Social, type SocialPeople, type VisitorsView } from "./types";
+import { REACTIONS, type Item, type LiveEvent, type Reaction, type SharedLink, type Social, type SocialPeople, type VisitorsView } from "./types";
 
-/** One browser that has opened the site. Fields that were added later can be missing. */
-type Visitor = {
-  id: string;
-  /** The folder it uploads to */
-  name: string | null;
-  /** The name of the Google account or the personal passcode */
-  account?: string | null;
-  /** Shared links it opened, first one first */
-  links?: string[];
-  /** Folders it created */
-  folders?: string[];
-  uploaded?: number;
-  downloaded?: number;
-  device: string;
-  firstSeenAt: string;
-  lastSeenAt: string;
+/** What an open page reported last. Only in memory, because it is old after a minute. */
+type Presence = {
+  at: number;
+  view: "gallery" | "upload";
+  total: number;
+  left: number;
+  failed: number;
+  bytesLeft: number;
+  /** The photo or video that is open */
+  item: { name: string; kind: Item["kind"] } | null;
+  playing: boolean;
 };
-type Link = { id: string; name: string; by: string; at: string };
-type ItemSocial = { views: Set<string>; reactions: Map<string, Reaction> };
-type State = { visitors: Map<string, Visitor>; items: Map<string, ItemSocial>; links: Map<string, Link> };
-type Presence = { at: number; view: "gallery" | "upload"; left: number };
 
-const NAME = "social.json";
 const COOKIE = "tripshots_visitor";
 const COOKIE_SECONDS = 400 * 86_400;
-const KEEP_MS = 180 * 86_400_000;
-const MAX_VISITORS = 2000;
+const MAX_VISITORS = 5000;
 const MAX_LINKS = 1000;
+const DAY_MS = 86_400_000;
 /** Pages report every 30 seconds, and only once a minute in the background. */
 const ONLINE_MS = 100_000;
+/** The same kind of action by the same browser becomes one line. */
+const MERGE_MS = 10 * 60_000;
 
-const shared = globalThis as typeof globalThis & {
-  tripshotsSocial?: Promise<State>;
-  tripshotsSocialTimer?: NodeJS.Timeout;
-  tripshotsSocialWrites?: Promise<unknown>;
-  tripshotsPresence?: Map<string, Presence>;
-  tripshotsCounted?: Set<string>;
-};
-const presence = () => (shared.tripshotsPresence ??= new Map<string, Presence>());
+const shared = globalThis as typeof globalThis & { tripshotsPresence?: Map<string, Presence>; tripshotsCleaned?: number };
 
-function state(): Promise<State> {
-  return (shared.tripshotsSocial ??= (async () => {
-    try {
-      const saved = JSON.parse(await readFile(join(DATA_DIR, NAME), "utf8")) as { visitors: Visitor[]; links?: Link[]; items: [string, string[], [string, Reaction][]][] };
-      return {
-        visitors: new Map(saved.visitors.map((v) => [v.id, v])),
-        links: new Map((saved.links ?? []).map((l) => [l.id, l])),
-        items: new Map(saved.items.map(([id, views, reactions]) => [id, { views: new Set(views), reactions: new Map(reactions) }])),
-      };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-        console.error("Views and reactions cannot be read. The file is kept as social.json.broken:", error);
-        await rename(join(DATA_DIR, NAME), join(DATA_DIR, `${NAME}.broken`)).catch(() => {});
-      }
-      return { visitors: new Map(), items: new Map(), links: new Map() };
-    }
-  })());
-}
-
-function saveSoon() {
-  shared.tripshotsSocialTimer ??= setTimeout(() => {
-    shared.tripshotsSocialTimer = undefined;
-    shared.tripshotsSocialWrites = (shared.tripshotsSocialWrites ?? Promise.resolve()).then(async () => {
-      const { visitors, items, links } = await state();
-      await writeData(NAME, JSON.stringify({ visitors: [...visitors.values()], links: [...links.values()], items: [...items].map(([id, i]) => [id, [...i.views], [...i.reactions]]) }));
-    }).catch((error) => console.error("Views and reactions cannot be written:", error));
-  }, 2000);
+export function currentPresence(): Map<string, Presence> {
+  const online = (shared.tripshotsPresence ??= new Map());
+  for (const [id, p] of online) if (Date.now() - p.at > ONLINE_MS) online.delete(id);
+  return online;
 }
 
 export const visitorId = (req: NextRequest) => unseal<{ id: string }>("visitor", req.cookies.get(COOKIE)?.value)?.id ?? null;
@@ -85,152 +45,206 @@ export const visitorId = (req: NextRequest) => unseal<{ id: string }>("visitor",
 export const newVisitorCookie = (req: NextRequest) =>
   visitorId(req) ? null : cookie(req, COOKIE, seal("visitor", { id: randomBytes(12).toString("base64url") }, COOKIE_SECONDS), COOKIE_SECONDS);
 
-/** The record of the browser that asks, which is made on its first visit. */
-async function thisVisitor(req: NextRequest): Promise<Visitor | null> {
+const NO_COOKIE = () => new DriveError(400, "no_visitor", "Your browser blocks cookies, so this cannot be saved.");
+
+/** Records that this browser is here, and returns its id. The record is made on its first visit. */
+async function thisVisitor(req: NextRequest): Promise<string | null> {
   const id = visitorId(req);
   if (!id) return null;
-  const { visitors } = await state();
-  const now = new Date();
-  let visitor = visitors.get(id);
-  if (!visitor) {
-    for (const [key, v] of visitors) if (Date.parse(v.lastSeenAt) < now.getTime() - KEEP_MS) visitors.delete(key);
-    if (visitors.size >= MAX_VISITORS) return null;
-    visitors.set(id, (visitor = { id, name: null, device: "", firstSeenAt: now.toISOString(), lastSeenAt: "" }));
+  if (Date.now() - (shared.tripshotsCleaned ?? 0) > DAY_MS) {
+    shared.tripshotsCleaned = Date.now();
+    await sql("DELETE FROM visitors WHERE last_seen < now() - interval '180 days'");
   }
-  visitor.device = deviceName(req.headers.get("user-agent"));
-  visitor.lastSeenAt = now.toISOString();
-  saveSoon();
-  return visitor;
+  const [row] = await sql<{ is_new_visit: boolean }>(
+    `WITH old AS (SELECT last_seen FROM visitors WHERE id = $1)
+     INSERT INTO visitors (id, device) SELECT $1, $2 WHERE EXISTS (SELECT 1 FROM old) OR (SELECT count(*) FROM visitors) < $3
+     ON CONFLICT (id) DO UPDATE SET device = $2, last_seen = now()
+     RETURNING coalesce((SELECT last_seen FROM old) < now() - interval '30 minutes', true) AS is_new_visit`,
+    [id, deviceName(req.headers.get("user-agent")), MAX_VISITORS],
+  );
+  if (!row) return null;
+  // Several first requests can arrive together, which is still one visit.
+  if (row.is_new_visit) await sql("INSERT INTO visits (visitor_id) SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM visits WHERE visitor_id = $1 AND at > now() - interval '1 minute')", [id]);
+  return id;
 }
 
-export async function reportActivity(req: NextRequest, report: { account: string | null; folder: string | null; link: string | null; view: Presence["view"]; left: number }): Promise<void> {
-  const visitor = await thisVisitor(req);
-  if (!visitor) return;
-  visitor.name = report.folder ?? visitor.name;
-  visitor.account = report.account ?? visitor.account;
-  const link = report.link && (await state()).links.get(report.link);
-  // Trying out a link that you made yourself does not count.
-  if (link && link.by !== visitor.id && !visitor.links?.includes(link.id)) visitor.links = [...(visitor.links ?? []), link.id].slice(0, 20);
-  presence().set(visitor.id, { at: Date.now(), view: report.view, left: report.left });
+/** Counting must never stop an upload or a download, so problems are only written to the log. */
+const quietly = (run: () => Promise<unknown>) => run().then(() => {}, (error) => { if (!(error instanceof DriveError)) console.error("Something could not be counted:", error); });
+
+export async function reportActivity(req: NextRequest, report: { account: string | null; folder: string | null; link: string | null } & Omit<Presence, "at">): Promise<void> {
+  const cookieId = visitorId(req);
+  if (!cookieId) return;
+  const { account, folder, link, ...presence } = report;
+  currentPresence().set(cookieId, { ...presence, at: Date.now() });
+  await quietly(async () => {
+    const id = await thisVisitor(req);
+    if (!id) return;
+    if (account || folder) await sql("UPDATE visitors SET account = coalesce($2, account), folder = coalesce($3, folder) WHERE id = $1", [id, account, folder]);
+    // Trying out a link that you made yourself does not count.
+    if (link) await sql("INSERT INTO link_opens (link_id, visitor_id) SELECT id, $2 FROM links WHERE id = $1 AND made_by <> $2 ON CONFLICT DO NOTHING", [link, id]);
+  });
 }
 
-export async function noteDownload(req: NextRequest, files: number): Promise<void> {
-  const visitor = await thisVisitor(req);
-  if (visitor) visitor.downloaded = (visitor.downloaded ?? 0) + files;
-}
+export const noteDownload = (req: NextRequest, files: number, name: string, size: number) =>
+  quietly(async () => {
+    const id = await thisVisitor(req);
+    if (id) await sql("INSERT INTO downloads (visitor_id, name, files, size) VALUES ($1, $2, $3, $4)", [id, name, files, size]);
+  });
 
 /** The end of an upload can be reported twice when the connection drops, but counts once. */
-export async function noteUpload(req: NextRequest, itemId: string): Promise<void> {
-  const counted = (shared.tripshotsCounted ??= new Set());
-  if (counted.has(itemId)) return;
-  counted.add(itemId);
-  const visitor = await thisVisitor(req);
-  if (visitor) visitor.uploaded = (visitor.uploaded ?? 0) + 1;
-}
+export const noteUpload = (req: NextRequest, item: Item) =>
+  quietly(async () => {
+    const id = await thisVisitor(req);
+    await sql("INSERT INTO uploads (item_id, visitor_id, folder, name, size) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING", [item.id, id, item.uploader ?? "", item.name, item.size]);
+  });
 
-export async function noteFolderCreated(req: NextRequest, name: string): Promise<void> {
-  const visitor = await thisVisitor(req);
-  if (visitor && !visitor.folders?.includes(name)) visitor.folders = [...(visitor.folders ?? []), name].slice(0, 20);
-}
-
-/** Someone who logs in is known best. After that the folder says more than a link, which can be passed on. */
-function nameOf(visitor: Visitor, links: State["links"]): string | null {
-  const link = visitor.links?.map((id) => links.get(id)).find(Boolean);
-  return visitor.account ?? visitor.name ?? link?.name ?? null;
-}
+export const noteFolderCreated = (req: NextRequest, name: string) =>
+  quietly(async () => {
+    const id = await thisVisitor(req);
+    if (id) await sql("INSERT INTO folders (visitor_id, name, at) VALUES ($1, $2, now()) ON CONFLICT DO NOTHING", [id, name]);
+  });
 
 /** The browser chooses the id, so the phone's share menu can open without waiting for the server. */
 export async function addLink(req: NextRequest, id: unknown, name: string): Promise<void> {
   if (typeof id !== "string" || !/^[\w-]{12}$/.test(id) || !name) throw new DriveError(400, "bad_request", "Enter a name first.");
   const visitor = await thisVisitor(req);
-  if (!visitor) throw new DriveError(400, "no_visitor", "Your browser blocks cookies, so this cannot be saved.");
-  const { links } = await state();
-  const old = links.get(id);
-  if (old && old.by !== visitor.id) throw new DriveError(409, "taken", "Try again.");
-  if (!old && links.size >= MAX_LINKS) throw new DriveError(400, "too_many", "There are too many named links. The owner can remove old ones.");
-  links.set(id, { id, name, by: visitor.id, at: old?.at ?? new Date().toISOString() });
-  saveSoon();
+  if (!visitor) throw NO_COOKIE();
+  const [{ made_by, full }] = await sql<{ made_by: string | null; full: boolean }>("SELECT (SELECT made_by FROM links WHERE id = $1), (SELECT count(*) FROM links) >= $2 AS full", [id, MAX_LINKS]);
+  if (!made_by && full) throw new DriveError(400, "too_many", "There are too many named links. The owner can remove old ones.");
+  const saved = await sql("INSERT INTO links (id, name, made_by) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET name = $2 WHERE links.made_by = $3 RETURNING id", [id, name, visitor]);
+  if (!saved.length) throw new DriveError(409, "taken", "Try again.");
 }
 
 /** The link still opens the trips, but nothing is counted for it any more. */
-export async function removeLink(id: string): Promise<void> {
-  const { links, visitors } = await state();
-  if (!links.delete(id)) return;
-  for (const v of visitors.values()) if (v.links?.includes(id)) v.links = v.links.filter((l) => l !== id);
-  saveSoon();
-}
+export const removeLink = (id: string) => sql("DELETE FROM links WHERE id = $1", [id]);
 
 export async function peopleOf(req: NextRequest, itemId: string): Promise<SocialPeople> {
-  const { visitors, items, links } = await state();
-  const item = items.get(itemId);
-  const own = visitorId(req);
-  const ids = new Set([...(item?.reactions.keys() ?? []), ...(item?.views ?? [])]);
-  const known = [...ids].map((id) => visitors.get(id)).filter((v) => v !== undefined);
-  const people = known.map((v) => ({ name: nameOf(v, links), device: v.device, reaction: item?.reactions.get(v.id) ?? null, own: v.id === own }));
-  people.sort((a, b) => Number(Boolean(b.reaction)) - Number(Boolean(a.reaction)) || Number(Boolean(b.name)) - Number(Boolean(a.name)) || (a.name ?? "").localeCompare(b.name ?? ""));
-  return { people, others: ids.size - known.length };
+  const rows = await sql<{ known: boolean; name: string | null; device: string; reaction: Reaction | null; own: boolean }>(
+    `SELECT n.id IS NOT NULL AS known, n.name, n.device, r.kind AS reaction, coalesce(who.id = $2, false) AS own
+     FROM (SELECT visitor_id AS id FROM views WHERE item_id = $1 UNION SELECT visitor_id FROM reactions WHERE item_id = $1) who
+     LEFT JOIN visitor_names n ON n.id = who.id
+     LEFT JOIN reactions r ON r.item_id = $1 AND r.visitor_id = who.id
+     ORDER BY r.kind IS NULL, n.name IS NULL, lower(n.name), who.id`,
+    [itemId, visitorId(req)],
+  );
+  const people = rows.filter((r) => r.known).map(({ name, device, reaction, own }) => ({ name, device, reaction, own }));
+  return { people, others: rows.length - people.length };
 }
 
-function summary(item: ItemSocial | undefined, visitor: string | null): Social {
-  const reactions: Social["reactions"] = {};
-  for (const kind of item?.reactions.values() ?? []) reactions[kind] = (reactions[kind] ?? 0) + 1;
-  return { views: item?.views.size ?? 0, reactions, mine: (visitor && item?.reactions.get(visitor)) || null };
-}
-
-export async function socialOf(ids: string[], visitor: string | null): Promise<Social[]> {
-  const { items } = await state();
-  return ids.map((id) => summary(items.get(id), visitor));
+/** Returns nothing while the database is away, so the photos show without numbers. */
+export async function socialOf(ids: string[], visitor: string | null): Promise<(Social | undefined)[]> {
+  if (!ids.length) return [];
+  try {
+    const [views, reactions] = await Promise.all([
+      sql<{ item_id: string; n: number }>("SELECT item_id, count(*)::int AS n FROM views WHERE item_id = ANY($1) GROUP BY item_id", [ids]),
+      sql<{ item_id: string; kind: Reaction; n: number; mine: boolean }>("SELECT item_id, kind, count(*)::int AS n, coalesce(bool_or(visitor_id = $2), false) AS mine FROM reactions WHERE item_id = ANY($1) GROUP BY item_id, kind", [ids, visitor]),
+    ]);
+    const found = new Map<string, Social>(ids.map((id) => [id, { views: 0, reactions: {}, mine: null }]));
+    for (const { item_id, n } of views) found.get(item_id)!.views = n;
+    for (const { item_id, kind, n, mine } of reactions) {
+      const social = found.get(item_id)!;
+      social.reactions[kind] = n;
+      if (mine) social.mine = kind;
+    }
+    return ids.map((id) => found.get(id));
+  } catch {
+    return [];
+  }
 }
 
 /** Counts a view once per browser, or sets the one reaction this browser gives. */
-export async function changeSocial(req: NextRequest, itemId: string, change: { view: true } | { reaction: Reaction | null }): Promise<Social> {
-  const visitor = visitorId(req);
-  if (!visitor) throw new DriveError(400, "no_visitor", "Your browser blocks cookies, so this cannot be saved.");
-  await thisVisitor(req);
-  const { items } = await state();
-  const item = items.get(itemId) ?? { views: new Set<string>(), reactions: new Map<string, Reaction>() };
-  if ("view" in change) {
-    if (item.views.size < MAX_VISITORS) item.views.add(visitor);
-  } else if (change.reaction === null) item.reactions.delete(visitor);
-  else if (REACTIONS.includes(change.reaction) && item.reactions.size < MAX_VISITORS) item.reactions.set(visitor, change.reaction);
-  items.set(itemId, item);
-  saveSoon();
-  return summary(item, visitor);
+export async function changeSocial(req: NextRequest, { id: itemId, name }: { id: string; name: string }, change: { view: true } | { reaction: Reaction | null }): Promise<Social> {
+  if (!("view" in change) && change.reaction !== null && !REACTIONS.includes(change.reaction)) throw new DriveError(400, "bad_request", "Invalid request.");
+  const visitor = await thisVisitor(req);
+  if (!visitor) throw NO_COOKIE();
+  await sql("INSERT INTO items VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET name = $2 WHERE items.name <> $2", [itemId, name]);
+  if ("view" in change) await sql("INSERT INTO views (item_id, visitor_id, at) VALUES ($1, $2, now()) ON CONFLICT DO NOTHING", [itemId, visitor]);
+  else if (change.reaction === null) await sql("DELETE FROM reactions WHERE item_id = $1 AND visitor_id = $2", [itemId, visitor]);
+  else await sql("INSERT INTO reactions (item_id, visitor_id, kind, at) VALUES ($1, $2, $3, now()) ON CONFLICT (item_id, visitor_id) DO UPDATE SET kind = $3", [itemId, visitor, change.reaction]);
+  const [social] = await socialOf([itemId], visitor);
+  if (!social) throw new DriveError(503, "database", "Views and reactions are not available right now.");
+  return social;
 }
 
-export async function listVisitors(req: NextRequest): Promise<VisitorsView> {
-  const { visitors, items, links } = await state();
-  const own = visitorId(req);
-  const viewed = new Map<string, number>(), reacted = new Map<string, number>();
-  for (const item of items.values()) {
-    for (const id of item.views) viewed.set(id, (viewed.get(id) ?? 0) + 1);
-    for (const id of item.reactions.keys()) reacted.set(id, (reacted.get(id) ?? 0) + 1);
+// ---- For the admin page ----
+
+export async function visitorNames(ids: string[]): Promise<(id: string) => { name: string | null; device: string }> {
+  const rows = ids.length ? await sql<{ id: string; name: string | null; device: string }>("SELECT id, name, device FROM visitor_names WHERE id = ANY($1)", [ids]).catch(() => []) : [];
+  const found = new Map(rows.map(({ id, ...who }) => [id, who]));
+  return (id) => found.get(id) ?? { name: null, device: "" };
+}
+
+export async function recentEvents(): Promise<LiveEvent[]> {
+  const latest = (table: string, columns: string, join = "") => `(SELECT t.visitor_id, t.at, ${columns} FROM ${table} t ${join} WHERE t.at > now() - interval '30 days' ORDER BY t.at DESC LIMIT 1000)`;
+  const rows = await sql<{ visitor_id: string | null; at: Date; what: LiveEvent["what"]; detail: string | null; n: number; reaction: Reaction | null; name: string | null; device: string | null }>(
+    `SELECT e.*, coalesce(v.name, e.folder) AS name, v.device FROM (
+       ${latest("visits", "'visited' AS what, NULL AS detail, 1 AS n, NULL AS reaction, NULL AS folder")} UNION ALL
+       ${latest("views", "'viewed', i.name, 1, NULL, NULL", "LEFT JOIN items i ON i.id = t.item_id")} UNION ALL
+       ${latest("reactions", "'reacted', i.name, 1, t.kind, NULL", "LEFT JOIN items i ON i.id = t.item_id")} UNION ALL
+       ${latest("uploads", "'uploaded', t.name, 1, NULL, nullif(t.folder, '')")} UNION ALL
+       ${latest("downloads", "'downloaded', t.name, t.files, NULL, NULL")} UNION ALL
+       ${latest("folders", "'folder', t.name, 1, NULL, NULL")}
+     ) e LEFT JOIN visitor_names v ON v.id = e.visitor_id
+     WHERE v.id IS NOT NULL OR e.what = 'uploaded' ORDER BY e.at DESC`,
+  );
+  const lines: LiveEvent[] = [];
+  /** The line of each browser that can still grow, and the time of its earliest action */
+  const open = new Map<string, { line: LiveEvent; from: number }>();
+  for (const { visitor_id, at, what, detail, n, reaction, name, device } of rows) {
+    const key = visitor_id ?? `folder:${name}`;
+    const last = open.get(key);
+    if (last && last.line.what === what && last.from - at.getTime() < MERGE_MS) {
+      last.line.n += n;
+      last.from = at.getTime();
+      continue;
+    }
+    const line: LiveEvent = { at: at.toISOString(), what, detail, n, reaction, name, device: device ?? "" };
+    lines.push(line);
+    open.set(key, { line, from: at.getTime() });
   }
-  const online = presence();
-  for (const [id, p] of online) if (Date.now() - p.at > ONLINE_MS) online.delete(id);
-  const rows = [...visitors.values()]
-    .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt))
-    .map((v) => {
-      const { id, device, firstSeenAt, lastSeenAt } = v;
-      const p = online.get(id);
-      return {
-        device, firstSeenAt, lastSeenAt, name: nameOf(v, links), uploaded: v.uploaded ?? 0, downloaded: v.downloaded ?? 0,
-        links: (v.links ?? []).map((l) => links.get(l)?.name).filter((n) => n !== undefined), key: id.slice(0, 8), own: id === own, doing: p ? (p.left ? "uploading" as const : p.view === "gallery" ? "viewing" as const : "online" as const) : null, left: p?.left ?? 0, viewed: viewed.get(id) ?? 0, reacted: reacted.get(id) ?? 0,
-      };
-    });
-  const shares = [...links.values()].sort((a, b) => b.at.localeCompare(a.at)).map(({ id, name, by, at }) => {
-    const used = [...visitors.values()].filter((v) => v.links?.includes(id));
-    const maker = visitors.get(by);
+  return lines.slice(0, 40);
+}
+
+export const databaseSize = () => sql<{ size: number }>("SELECT pg_database_size(current_database())::float8 AS size").then(([row]) => row.size, () => null);
+
+type VisitorRow = { id: string; name: string | null; device: string; first_seen: Date; last_seen: Date; viewed: number; reacted: number; uploaded: number; downloaded: number; links: string[] };
+type LinkRow = Omit<SharedLink, "at" | "lastSeenAt"> & { at: Date; last_seen: Date | null };
+
+export async function listVisitors(req: NextRequest): Promise<VisitorsView> {
+  const own = visitorId(req);
+  const [visitors, links] = await Promise.all([
+    sql<VisitorRow>(
+      `SELECT v.id, n.name, v.device, v.first_seen, v.last_seen,
+         (SELECT count(*) FROM views WHERE visitor_id = v.id)::int AS viewed,
+         (SELECT count(*) FROM reactions WHERE visitor_id = v.id)::int AS reacted,
+         (v.uploaded_before + (SELECT count(*) FROM uploads WHERE visitor_id = v.id))::int AS uploaded,
+         (v.downloaded_before + (SELECT coalesce(sum(files), 0) FROM downloads WHERE visitor_id = v.id))::int AS downloaded,
+         ARRAY(SELECT l.name FROM link_opens o JOIN links l ON l.id = o.link_id WHERE o.visitor_id = v.id ORDER BY o.opened_at) AS links
+       FROM visitors v JOIN visitor_names n USING (id) ORDER BY v.last_seen DESC LIMIT 1000`,
+    ),
     // Two browsers of one person can open the same photo, which is still one photo.
-    const files = (kind: "views" | "reactions") => [...items.values()].filter((item) => used.some((v) => item[kind].has(v.id))).length;
+    sql<LinkRow>(
+      `SELECT l.id, l.name, l.created_at AS at, maker.name AS by, coalesce(l.made_by = $1, false) AS own, used.*,
+         (SELECT count(DISTINCT item_id) FROM views WHERE visitor_id = ANY(used.ids))::int AS viewed,
+         (SELECT count(DISTINCT item_id) FROM reactions WHERE visitor_id = ANY(used.ids))::int AS reacted,
+         (used.uploaded_before + (SELECT count(*) FROM uploads WHERE visitor_id = ANY(used.ids)))::int AS uploaded,
+         (used.downloaded_before + (SELECT coalesce(sum(files), 0) FROM downloads WHERE visitor_id = ANY(used.ids)))::int AS downloaded,
+         ARRAY(SELECT DISTINCT f.name FROM folders f WHERE f.visitor_id = ANY(used.ids)) AS folders
+       FROM links l LEFT JOIN visitor_names maker ON maker.id = l.made_by
+       CROSS JOIN LATERAL (
+         SELECT count(*)::int AS browsers, max(v.last_seen) AS last_seen, coalesce(array_agg(v.id), '{}') AS ids,
+           coalesce(sum(v.uploaded_before), 0) AS uploaded_before, coalesce(sum(v.downloaded_before), 0) AS downloaded_before
+         FROM link_opens o JOIN visitors v ON v.id = o.visitor_id WHERE o.link_id = l.id
+       ) used ORDER BY l.created_at DESC`,
+      [own],
+    ),
+  ]);
+  const online = currentPresence();
+  const rows = visitors.map(({ id, first_seen, last_seen, ...v }) => {
+    const p = online.get(id);
     return {
-      id, name, at, by: maker ? nameOf(maker, links) : null, own: by === own,
-      browsers: used.length,
-      lastSeenAt: used.map((v) => v.lastSeenAt).sort().at(-1) ?? null,
-      viewed: files("views"), reacted: files("reactions"),
-      uploaded: used.reduce((sum, v) => sum + (v.uploaded ?? 0), 0),
-      downloaded: used.reduce((sum, v) => sum + (v.downloaded ?? 0), 0),
-      folders: [...new Set(used.flatMap((v) => v.folders ?? []))],
+      ...v, key: id.slice(0, 8), own: id === own, firstSeenAt: first_seen.toISOString(), lastSeenAt: last_seen.toISOString(),
+      doing: p ? (p.left ? "uploading" as const : p.view === "gallery" ? "viewing" as const : "online" as const) : null, left: p?.left ?? 0,
     };
   });
   return {
@@ -239,6 +253,6 @@ export async function listVisitors(req: NextRequest): Promise<VisitorsView> {
     uploading: rows.filter((r) => r.doing === "uploading").length,
     left: rows.reduce((sum, r) => sum + r.left, 0),
     visitors: rows,
-    links: shares,
+    links: links.map(({ id, name, at, by, own, browsers, last_seen, viewed, reacted, uploaded, downloaded, folders }) => ({ id, name, at: at.toISOString(), by, own, browsers, lastSeenAt: last_seen?.toISOString() ?? null, viewed, reacted, uploaded, downloaded, folders })),
   };
 }

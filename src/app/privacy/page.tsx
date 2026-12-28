@@ -43,8 +43,8 @@ const sections = (open: boolean): { title: string; text: string[] }[] => [
     text: [
       "A cookie with a random number lets TripShots count each browser once. It keeps which photos and videos that browser opened, your reactions, the kind of device, the folder you upload to, how much you uploaded and downloaded, and when you visited.",
       "Everyone who can open the trips can see who viewed a photo or video and who reacted. They see your name if it is known, and the kind of device. The name comes from your login, your upload folder or a link that was made for you.",
-      "A link can be made for a named person. The owner then sees when it was opened, and how many files were viewed, downloaded and uploaded and which folders were created in the browsers that opened it. Only the owner sees who is visiting or uploading now.",
-      "Visits are deleted 180 days after the last one. The numbers under the photos stay.",
+      "A link can be made for a named person. The owner then sees when it was opened, and how many files were viewed, downloaded and uploaded and which folders were created in the browsers that opened it. Only the owner sees who is visiting, and which files are being uploaded, downloaded or watched at that moment. The owner also sees a list of recent actions, such as opening the site, viewing, reacting, uploading and downloading.",
+      "What is known about a visitor is kept in a database on the server of this site, and deleted 180 days after the last visit. The numbers under the photos stay.",
     ],
   },
   {

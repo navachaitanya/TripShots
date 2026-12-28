@@ -12,6 +12,8 @@ export type Item = {
   uploadedAt: string;
   /** The person whose folder holds the file. null when it was put straight in the trip folder in Google Drive */
   uploader: string | null;
+  /** The date that the gallery is ordered by, as local time without a zone */
+  date?: string;
   /** Views and reactions. Missing on files that were just uploaded */
   social?: Social;
   /** Lets a TV load this file for some hours without signing in. */
@@ -51,6 +53,38 @@ export type VisitorsView = {
     links: string[];
   }[];
   links: SharedLink[];
+};
+
+export type LiveEvent = {
+  at: string;
+  name: string | null;
+  device: string;
+  what: "visited" | "viewed" | "reacted" | "uploaded" | "downloaded" | "folder";
+  /** How many times in a row */
+  n: number;
+  /** The file or folder it was about last */
+  detail: string | null;
+  reaction: Reaction | null;
+};
+
+type Who = { name: string | null; device: string };
+export type LiveView = {
+  online: number;
+  /** Who an update of the site would interrupt. `secondsLeft` is null when it cannot be estimated yet. */
+  workload: { uploading: number; downloading: number; playing: number; secondsLeft: number | null };
+  /** Bytes per second through the server */
+  up: number;
+  down: number;
+  uploads: (Who & { total: number; left: number; failed: number; bytesLeft: number; rate: number; files: { name: string; size: number; received: number; stalled: boolean }[] })[];
+  watching: (Who & { file: string; kind: Item["kind"]; playing: boolean })[];
+  downloads: (Who & { file: string; files: number; size: number; sent: number })[];
+  copies: { name: string; state: PlayableState["state"]; percent: number }[];
+  events: LiveEvent[];
+  /** Size of the database, or null when it does not answer */
+  database: number | null;
+  disk: { free: number; total: number } | null;
+  /** `limit` is null when the account has no limit */
+  drive: { used: number; limit: number | null } | null;
 };
 
 /** A link made for one person or group, with everything done by the browsers that opened it. */

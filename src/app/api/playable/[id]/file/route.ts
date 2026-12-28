@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import { requireMediaAccess } from "@/lib/access";
 import { DriveError, requireFile } from "@/lib/drive";
 import { respond } from "@/lib/http";
+import { noteDownload } from "@/lib/social";
 import { markWatched, playablePath } from "@/lib/playable";
 
 /** Sends the playable copy. Supports ranges, which seeking and iPhones need. */
@@ -11,8 +12,9 @@ export const GET = (req: NextRequest, ctx: RouteContext<"/api/playable/[id]/file
   respond(async () => {
     const { id } = await ctx.params;
     await requireMediaAccess(req, id);
-    const { id: checked } = await requireFile(id);
-    const file = await open(playablePath(checked)).catch(() => {
+    const { id: checked, name } = await requireFile(id);
+    const small = req.nextUrl.searchParams.has("small");
+    const file = await open(playablePath(checked, small)).catch(() => {
       throw new DriveError(404, "not_found", "This copy does not exist yet.");
     });
     const { size } = await file.stat();
@@ -29,7 +31,8 @@ export const GET = (req: NextRequest, ctx: RouteContext<"/api/playable/[id]/file
       headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
     }
     headers.set("X-File-Size", String(end - start + 1));
-    if (start === 0) markWatched(checked);
+    if (start === 0) markWatched(checked, small);
+    if (req.nextUrl.searchParams.has("share")) await noteDownload(req, 1, name, size);
     const stream = file.createReadStream({ start, end });
     req.signal.addEventListener("abort", () => stream.destroy(), { once: true });
     return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, { status: range ? 206 : 200, headers });

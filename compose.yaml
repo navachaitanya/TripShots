@@ -6,6 +6,10 @@ services:
     build: .
     image: tripshots:latest
     env_file: .env.local
+    environment:
+      DB_SOCKET: /db-socket
+    # Starts without waiting: photos and uploads do not need the database.
+    depends_on: [db]
     # Reachable only from this machine. nginx passes visitors on.
     ports:
       - "127.0.0.1:${TRIPSHOTS_PORT:-3100}:3000"
@@ -16,7 +20,39 @@ services:
       - /tmp
     volumes:
       - data:/data
+      - db-socket:/db-socket:ro
     cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  # Visitors, views, reactions, uploads and downloads. It has no network at all: only TripShots reaches it, through
+  # a socket in a volume that both share. That is why it needs no password.
+  db:
+    image: postgres:17-alpine
+    network_mode: none
+    environment:
+      POSTGRES_USER: tripshots
+      POSTGRES_DB: tripshots
+      POSTGRES_HOST_AUTH_METHOD: trust
+    command: ["postgres", "-c", "listen_addresses=", "-c", "shared_buffers=64MB", "-c", "max_connections=30"]
+    restart: unless-stopped
+    volumes:
+      - db:/var/lib/postgresql/data
+      - db-socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-U", "tripshots"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+      start_interval: 1s
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     security_opt:
       - no-new-privileges:true
     logging:
@@ -28,3 +64,6 @@ services:
 volumes:
   # Settings and people from the admin page. Deleting it opens the site to everyone again.
   data:
+  # Everything in the database.
+  db:
+  db-socket:

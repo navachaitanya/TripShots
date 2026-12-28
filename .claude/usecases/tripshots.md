@@ -54,6 +54,19 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
   views, reactions, downloads, uploads and created folders of the browsers that opened it. The page removes via from the address.
 - Personal passcodes (2026-12-28): made in Admin > Passcode, shown once, stored as an HMAC. They work when the passcode
   switch is on, with or without a shared passcode.
+- Sending files (2026-12-28): Share in the viewer and for a selection (up to 100) passes the files to other apps through the
+  phone's share menu, as Optimized (2048 px, 1080p), Compressed (1280 px, 720p) or Original. In rounds, because Android
+  accepts about 10 files at a time. Browsers without a share menu for files save them instead. Sharing a gallery sends a link.
+- Database (2026-12-28): PostgreSQL 17 in its own container without network, reached over a Unix socket. Holds visitors,
+  visits, views, reactions, links, uploads, downloads and created folders. Settings and logins stay in files in /data, so
+  access control and photos do not depend on it. social.json is imported once.
+- Sorting (2026-12-28): upload date, date taken (camera data, else name, else file date), date in the name, name, number,
+  size, type, each in both directions, for a trip or one folder. Remembered on the device. The slideshow follows it.
+- Updates (2026-12-28): setup-deploy-run.sh builds first, then waits up to 20 minutes until nobody uploads, downloads or
+  plays a video (/api/status, only on the server). Pages retry for some seconds, uploads resume. --now skips the wait.
+- Live page (2026-12-28): Admin > Live shows uploads with progress and speed, open photos and playing videos, downloads,
+  video copies, the latest activity and free space. Uploads and downloads are measured on the server (in memory);
+  what is open and how many files are left is reported by the page. Refreshed every 4 seconds.
 - Formats (2026-12-28): the original plays when the browser can; otherwise ffmpeg makes an H.264 MP4 copy on demand,
   one at a time, kept in /data/videos up to 5 GB. Photos use Drive's previews, so HEIC and RAW show everywhere.
 - Android's photo picker allows 100 files, replaces names with numbers and can remove the location. So on Android the

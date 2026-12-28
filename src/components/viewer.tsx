@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "radix-ui";
-import { Airplay, Cast, ChevronLeft, ChevronRight, Download, Pause, Play, X } from "lucide-react";
+import { Airplay, Cast, ChevronLeft, ChevronRight, Download, Pause, Play, Share2, X } from "lucide-react";
+import { reportWatching } from "@/lib/activity";
 import { castItem, useCast } from "@/lib/cast";
 import { api, ApiError, BASE, formatDay, formatSize, formatTime, mediaUrl, previewUrl } from "@/lib/client";
 import type { Item, PlayableState, Social } from "@/lib/types";
@@ -14,7 +15,7 @@ const VIEW_MS = 1000;
 const counted = new Set<string>();
 const iconButton = "grid size-11 shrink-0 place-items-center rounded-md hover:bg-night-soft disabled:opacity-30";
 
-export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial, onPeople }: {
+export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial, onPeople, onSend }: {
   items: Item[];
   index: number;
   autoPlay: boolean;
@@ -22,6 +23,7 @@ export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial, onP
   onClose: () => void;
   onSocial: (id: string, social: Social) => void;
   onPeople: (item: Item) => void;
+  onSend: (item: Item) => void;
 }) {
   const item = items[index];
   const [playing, setPlaying] = useState(autoPlay);
@@ -30,6 +32,12 @@ export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial, onP
   const video = useRef<HTMLVideoElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const cast = useCast();
+
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const onTv = Boolean(cast.device) && item.kind === "video";
+  useEffect(() => setVideoPlaying(false), [item.id]);
+  useEffect(() => reportWatching(item.id, videoPlaying || onTv), [item.id, videoPlaying, onTv]);
+  useEffect(() => () => reportWatching(null, false), []);
 
   const hasNext = index < items.length - 1;
   const go = useCallback((step: number) => {
@@ -102,6 +110,7 @@ export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial, onP
             <button type="button" className={`${iconButton} ${cast.device ? "bg-moss text-forest hover:bg-white" : ""}`} onClick={showOnTv} aria-label={cast.device ? `Stop casting to ${cast.device}` : "Show on TV"}>
               {appleVideo ? <Airplay size={21} /> : <Cast size={21} />}
             </button>
+            <button type="button" className={iconButton} onClick={() => { setPlaying(false); video.current?.pause(); onSend(item); }} aria-label={item.kind === "video" ? "Share this video" : "Share this photo"}><Share2 size={21} /></button>
             <a className={iconButton} href={`${mediaUrl(item.id)}?download`} download={item.name} aria-label={`Download original, ${formatSize(item.size)}`}><Download size={21} /></a>
           </div>
 
@@ -117,7 +126,7 @@ export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial, onP
               if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(dx < 0 ? 1 : -1);
             }}
           >
-            <Media key={item.id} item={item} videoRef={video} autoPlay={playing && !cast.device} onLoaded={() => setLoadedId(item.id)} onEnded={() => playing && advance()} />
+            <Media key={item.id} item={item} videoRef={video} autoPlay={playing && !cast.device} onLoaded={() => setLoadedId(item.id)} onPlaying={setVideoPlaying} onEnded={() => playing && advance()} />
             <button type="button" className={`${iconButton} absolute left-2 top-1/2 -mt-6 hidden bg-night/70 md:grid`} disabled={index === 0} onClick={() => go(-1)} aria-label="Previous"><ChevronLeft size={26} /></button>
             <button type="button" className={`${iconButton} absolute right-2 top-1/2 -mt-6 hidden bg-night/70 md:grid`} disabled={!hasNext} onClick={() => go(1)} aria-label="Next"><ChevronRight size={26} /></button>
           </div>
@@ -134,16 +143,18 @@ export function Viewer({ items, index, autoPlay, onIndex, onClose, onSocial, onP
   );
 }
 
-function Media({ item, videoRef, autoPlay, onLoaded, onEnded }: {
+function Media({ item, videoRef, autoPlay, onLoaded, onPlaying, onEnded }: {
   item: Item;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   autoPlay: boolean;
   onLoaded: () => void;
+  onPlaying: (playing: boolean) => void;
   onEnded: () => void;
 }) {
   // Photos: Drive's preview first, then the original. Videos: the original first, then a copy made by the server.
   const [stage, setStage] = useState<"preview" | "original" | "preparing" | "copy" | "failed">(item.kind === "video" ? "original" : "preview");
   const [copy, setCopy] = useState<PlayableState | null>(null);
+  const breaks = useRef(0);
 
   useEffect(() => {
     if (stage !== "preparing") return;
@@ -210,10 +221,27 @@ function Media({ item, videoRef, autoPlay, onLoaded, onEnded }: {
         autoPlay={autoPlay}
         preload="metadata"
         className="absolute inset-0 size-full object-contain"
+        onPlaying={() => onPlaying(true)}
+        onPause={() => onPlaying(false)}
         onEnded={onEnded}
         // Some browsers play only the sound of a format they do not know, without reporting an error.
         onLoadedMetadata={(e) => { if (stage === "original" && !e.currentTarget.videoWidth) setStage("preparing"); }}
-        onError={() => setStage(stage === "original" ? "preparing" : "failed")}
+        onError={(e) => {
+          const player = e.currentTarget;
+          // The connection broke while playing, for example during an update of the site. Continue at the same place.
+          if (player.error?.code === MediaError.MEDIA_ERR_NETWORK && breaks.current < 8) {
+            const at = player.currentTime;
+            breaks.current++;
+            setTimeout(() => {
+              if (!player.isConnected) return;
+              player.load();
+              player.currentTime = at;
+              player.play().catch(() => {});
+            }, 2000);
+            return;
+          }
+          setStage(stage === "original" ? "preparing" : "failed");
+        }}
       />
     );
   }

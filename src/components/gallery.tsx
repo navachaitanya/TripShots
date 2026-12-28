@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Download, Film, Image as ImageIcon, Play } from "lucide-react";
 import { formatDay, formatSize, formatTime, mediaUrl, previewUrl } from "@/lib/client";
+import { extensionOf, SORTS, type Sort } from "@/lib/sort";
 import type { Item } from "@/lib/types";
 import { SocialLine, socialText } from "./reactions";
 
@@ -12,10 +13,23 @@ export type Layout = "thumbnails" | "list";
 type Selection = { selected: Set<string> | null; onToggle: (ids: string[], on: boolean) => void };
 type Social = { onPeople: (item: Item) => void };
 
-export function Gallery({ items, layout, onOpen, selected, onToggle, onPeople }: { items: Item[]; layout: Layout; onOpen: (index: number) => void } & Selection & Social) {
+const dayName = (day: string) => (/^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : day);
+
+/** The heading that a file belongs under in this order. */
+function headingOf(item: Item, sort: Sort): string {
+  if (sort.by === "added") return `Added ${dayName(formatDay(item.uploadedAt))}`;
+  if (sort.by === "taken") return `Taken ${dayName(formatDay(item.date ?? item.uploadedAt))}`;
+  if (sort.by === "namedate") return item.date ? `Dated ${dayName(formatDay(item.date))}` : "No date in the file name";
+  if (sort.by === "type") return `${item.kind === "video" ? "Videos" : "Photos"}${extensionOf(item.name) && `, ${extensionOf(item.name)}`}`;
+  return `${SORTS[sort.by].label}, ${SORTS[sort.by][sort.dir === "asc" ? "up" : "down"].replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`;
+}
+const inTile = (item: Item, sort: Sort) => (sort.by === "size" ? formatSize(item.size) : formatTime(item.date ?? item.uploadedAt));
+const byFileName = (sort: Sort) => sort.by === "name" || sort.by === "number" || sort.by === "namedate";
+
+export function Gallery({ items, sort, layout, onOpen, selected, onToggle, onPeople }: { items: Item[]; sort: Sort; layout: Layout; onOpen: (index: number) => void } & Selection & Social) {
   const days: { day: string; entries: { item: Item; index: number }[] }[] = [];
   items.forEach((item, index) => {
-    const day = formatDay(item.uploadedAt);
+    const day = headingOf(item, sort);
     if (days.at(-1)?.day !== day) days.push({ day, entries: [] });
     days.at(-1)!.entries.push({ item, index });
   });
@@ -25,7 +39,7 @@ export function Gallery({ items, layout, onOpen, selected, onToggle, onPeople }:
       {days.map(({ day, entries }) => (
         <section key={day} className="min-w-0">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 className="font-sans text-[15px] font-semibold text-muted">Added {/^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : day}</h2>
+            <h2 className="font-sans text-[15px] font-semibold text-muted">{day}</h2>
             {selected && <DayToggle ids={entries.map(({ item }) => item.id)} selected={selected} onToggle={onToggle} />}
           </div>
           {layout === "list" ? <Rows entries={entries} onOpen={onOpen} selected={selected} onToggle={onToggle} onPeople={onPeople} /> : <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 sm:gap-x-3 lg:grid-cols-4 2xl:grid-cols-6">
@@ -34,8 +48,8 @@ export function Gallery({ items, layout, onOpen, selected, onToggle, onPeople }:
                 <button type="button" {...action(item, index, { selected, onToggle, onOpen })} className="group block w-full text-left">
                   <Thumb item={item} picked={selected ? selected.has(item.id) : undefined} />
                   <span className="mt-1.5 flex items-baseline justify-between gap-2 px-0.5 text-sm">
-                    <span className="truncate font-medium">{item.uploader ?? "From Drive"}</span>
-                    <time dateTime={item.uploadedAt} className="shrink-0 text-muted">{formatTime(item.uploadedAt)}</time>
+                    <span className="truncate font-medium">{byFileName(sort) ? item.name : (item.uploader ?? "From Drive")}</span>
+                    {!byFileName(sort) && <span className="shrink-0 text-muted">{inTile(item, sort)}</span>}
                   </span>
                 </button>
                 <SocialLine item={item} onPeople={selected ? null : onPeople} />
@@ -58,7 +72,7 @@ function action(item: Item, index: number, { selected, onToggle, onOpen }: Selec
 
 function DayToggle({ ids, selected, onToggle }: { ids: string[]; selected: Set<string>; onToggle: Selection["onToggle"] }) {
   const all = ids.every((id) => selected.has(id));
-  return <button type="button" onClick={() => onToggle(ids, !all)} className="-my-2.5 min-h-11 shrink-0 rounded-md px-2.5 text-[15px] font-semibold text-forest hover:bg-moss">{all ? "Deselect day" : "Select day"}</button>;
+  return <button type="button" onClick={() => onToggle(ids, !all)} className="-my-2.5 min-h-11 shrink-0 rounded-md px-2.5 text-[15px] font-semibold text-forest hover:bg-moss">{all ? "Deselect group" : "Select group"}</button>;
 }
 
 function Rows({ entries, onOpen, selected, onToggle, onPeople }: { entries: { item: Item; index: number }[]; onOpen: (index: number) => void } & Selection & Social) {

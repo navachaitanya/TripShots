@@ -2,8 +2,9 @@ import type { NextRequest } from "next/server";
 import { requireMediaAccess } from "@/lib/access";
 import { fetchThumbnail, requireFile } from "@/lib/drive";
 import { respond } from "@/lib/http";
+import { noteDownload } from "@/lib/social";
 
-const WIDTHS = [480, 2048];
+const WIDTHS = [480, 1280, 2048];
 
 /** A smaller copy made by Drive. It also lets browsers without HEIC support show iPhone photos. */
 export const GET = (req: NextRequest, ctx: RouteContext<"/api/preview/[id]">) =>
@@ -17,5 +18,6 @@ export const GET = (req: NextRequest, ctx: RouteContext<"/api/preview/[id]">) =>
     if (!res || !/^image\/(jpeg|png|webp|gif)/.test(type)) {
       return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
     }
+    if (req.nextUrl.searchParams.has("share")) await noteDownload(req, 1, file.name, Number(res.headers.get("content-length")) || 0);
     return new Response(res.body, { headers: { "Content-Type": type, "Cache-Control": "private, max-age=604800" } });
   });

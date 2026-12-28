@@ -55,6 +55,8 @@ for (let i = 0; i < 75; i++) {
     id: `seed-photo-${i}`, name: `IMG_${2000 + i}.HEIC`, mimeType: "image/heif", parents: [people[i % 4] ? `person-${i % 4}` : "folder-4"], size: "3400000", scene: i,
     createdTime: new Date(Date.now() - i * 2.2e6 - (i > 11 ? 8.64e7 : 0)).toISOString(),
     ...(people[i % 4] && { appProperties: { uploader: people[i % 4] } }), data: SEED_DATA,
+    // Taken in another order than uploaded.
+    ...(i % 5 && { imageMediaMetadata: { time: `2026:12:${String(1 + (i * 7) % 28).padStart(2, "0")} 10:00:${String(i % 60).padStart(2, "0")}` } }),
   });
 }
 
@@ -111,6 +113,7 @@ createServer(async (req, res) => {
     const f = files.get(url.pathname.slice(7).replace(/=s\d+$/, ""));
     return res.writeHead(200, { "Content-Type": "image/png" }).end(previews[f.scene % previews.length]);
   }
+  if (url.pathname === "/drive/v3/about") return send(200, { storageQuota: { limit: "16106127360", usage: "9663676416" } });
   if (req.method === "PATCH") {
     const f = files.get(url.pathname.split("/").pop());
     return f ? send(200, view(Object.assign(f, JSON.parse(await read(req))))) : send(404, {});

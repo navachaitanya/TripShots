@@ -139,8 +139,9 @@ and `ADMIN_PASSWORD` from `.env.local`. `setup-deploy-run.sh` fills them in on t
 them: `grep ^ADMIN_ .env.local`. On your PC, set both yourself. The password needs at least 12 characters: letters,
 digits and dashes. After changing either one, run `./setup-deploy-run.sh`; this signs the superadmin out everywhere.
 
-The sidebar has **Overview** (totals), **Uploads** (per person), **Users** (Google accounts and their roles),
-**Logged in** (devices, with sign-out), **Passcode** and **Google sign-in**. People with the role Admin can manage everything except other admins.
+The sidebar has **Overview** (totals), **Live** (what happens right now), **Visitors**, **Shared links** (links made for
+one person), **Uploads** (per person), **Users** (Google accounts and their roles), **Logged in**
+(devices, with sign-out), **Passcode** (shared and personal) and **Google sign-in**. People with the role Admin can manage everything except other admins.
 
 Everything is off at first, so anyone with the link can view and upload. Changes on the admin page apply at once:
 
@@ -164,7 +165,23 @@ With both the passcode and Google sign-in on, either one lets people in.
 **Security check:** in the Cloudflare dashboard, open **Turnstile**, add a widget for your domain, put its keys in
 `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, and run `./setup-deploy-run.sh`.
 
-Settings, the list of logins, views, reactions and playable copies of videos (up to 5 GB) are kept in the Docker volume `tripshots_data`. Deleting that volume resets them, which opens the site again.
+Settings, the list of logins and playable copies of videos (up to 5 GB) are kept in the Docker volume `tripshots_data`.
+Deleting that volume resets them, which opens the site again.
+
+## 9. Database
+Visitors, views, reactions, shared links, uploads and downloads are in a small PostgreSQL container (`db`), in the Docker
+volume `tripshots_db`. It starts together with the app and needs no settings or password, because it has no network: only
+the app reaches it. If it stops, photos and uploads still work, and only views and reactions pause.
+
+    docker compose exec db psql -U tripshots                                   # look inside, \q to leave
+    docker compose exec -T db pg_dump -U tripshots tripshots > ~/tripshots-backup.sql   # make a backup
+
+The first start imports what earlier versions kept in `social.json`. That file stays as it was.
+
+## Updates without interrupting anyone
+`setup-deploy-run.sh` builds the new version first and then waits, at most 20 minutes, until nobody uploads, downloads or
+plays a video. The admin page shows the same under **Live**. The restart takes a few seconds. Open pages try again by
+themselves, and uploads continue where they stopped. `--now` skips the wait.
 
 ## If something is wrong
 - App log: `docker compose logs --tail 50 app`, run in the project folder.
