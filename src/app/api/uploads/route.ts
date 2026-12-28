@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { requireRole, requireSameSite } from "@/lib/access";
+import { noteFolder, requireRole, requireSameSite } from "@/lib/access";
 import { createUploadSession, DriveError, findDuplicate, putChunk, requirePlace } from "@/lib/drive";
 import { json, respond } from "@/lib/http";
 import { mediaType } from "@/lib/media-types";
@@ -41,6 +41,7 @@ export const POST = (req: NextRequest) =>
     const { person: folder } = await requirePlace(String(body.folderId ?? ""));
     if (!folder) throw bad("Choose or create your folder first.");
 
+    await noteFolder(req, folder.name);
     const duplicate = await findDuplicate(folder.id, name, size);
     if (duplicate) return json({ duplicate });
 

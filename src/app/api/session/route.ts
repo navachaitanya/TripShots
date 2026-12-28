@@ -9,6 +9,6 @@ export const DELETE = (req: NextRequest) =>
   respond(async () => {
     requireSameSite(req);
     const res = json({ ok: true });
-    for (const value of signOut(req)) res.headers.append("Set-Cookie", value);
+    for (const value of await signOut(req)) res.headers.append("Set-Cookie", value);
     return res;
   });

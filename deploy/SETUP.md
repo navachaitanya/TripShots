@@ -134,8 +134,13 @@ add to that site. HTTPS is required for casting and for keeping phone screens on
 Anyone who can push to `main` can then change what runs on your server.
 
 ## 8. Passcode, Google sign-in and the admin page
-The admin page is at `https://YOUR-DOMAIN/TripShots/admin`. `setup-deploy-run.sh` creates its password. To see it on
-the server: `grep ADMIN_PASSWORD .env.local`. On your PC, set `ADMIN_PASSWORD` in `.env.local` yourself.
+The admin page is at `https://YOUR-DOMAIN/TripShots/admin`. You sign in as superadmin with `ADMIN_USERNAME`
+and `ADMIN_PASSWORD` from `.env.local`. `setup-deploy-run.sh` fills them in on the server when they are empty; to see
+them: `grep ^ADMIN_ .env.local`. On your PC, set both yourself. The password needs at least 12 characters: letters,
+digits and dashes. After changing either one, run `./setup-deploy-run.sh`; this signs the superadmin out everywhere.
+
+The sidebar has **Overview** (totals), **Uploads** (per person), **Users** (Google accounts and their roles),
+**Logged in** (devices, with sign-out), **Passcode** and **Google sign-in**. People with the role Admin can manage everything except other admins.
 
 Everything is off at first, so anyone with the link can view and upload. Changes on the admin page apply at once:
 
@@ -159,12 +164,12 @@ With both the passcode and Google sign-in on, either one lets people in.
 **Security check:** in the Cloudflare dashboard, open **Turnstile**, add a widget for your domain, put its keys in
 `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, and run `./setup-deploy-run.sh`.
 
-Settings are kept in the Docker volume `tripshots_data`. Deleting that volume resets them, which opens the site again.
+Settings and the list of logins are kept in the Docker volume `tripshots_data`. Deleting that volume resets them, which opens the site again.
 
 ## If something is wrong
 - App log: `docker compose logs --tail 50 app`, run in the project folder.
 - "The Google Drive connection has expired": empty the `GOOGLE_REFRESH_TOKEN` line in
   `.env.local` on the server and run `bash setup-deploy-run.sh`. It asks you to sign in again.
-- Forgot the admin password: change `ADMIN_PASSWORD` in `.env.local` and run `./setup-deploy-run.sh`.
+- Forgot the admin username or password: change `ADMIN_USERNAME` or `ADMIN_PASSWORD` in `.env.local` and run `./setup-deploy-run.sh`.
 - To stop all access at once: `bash scripts/stop.sh`.
 - Port 3100 already in use: put `export TRIPSHOTS_PORT=3110` in `~/.bashrc`, then run the setup script with `--domain` again.

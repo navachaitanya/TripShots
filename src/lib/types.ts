@@ -30,6 +30,8 @@ export type Session = {
   /** Signed in with Google, but not allowed in by an admin yet */
   waiting: boolean;
   open: boolean;
+  /** Signed in with the username and password from the server */
+  superadmin: boolean;
   signedIn: boolean;
   passcode: boolean;
   google: boolean;
@@ -40,8 +42,27 @@ export type AdminView = {
   uploads: boolean;
   passcode: { enabled: boolean; isSet: boolean; role: PasscodeRole };
   captcha: { enabled: boolean; ready: boolean };
-  google: { enabled: boolean; ready: boolean; newAccounts: NewAccountRole };
+  google: { enabled: boolean; ready: boolean; newAccounts: NewAccountRole; redirectUri: string | null };
   members: { email: string; name: string; role: MemberRole; lastSignIn: string | null }[];
+};
+
+type Amounts = { photos: number; videos: number; photoBytes: number; videoBytes: number };
+
+/** `name` is null for files that are not in a person's folder. */
+export type PersonStats = Amounts & { name: string | null; trips: string[]; lastUpload: string | null; lastSignIn: string | null };
+export type AdminStats = { at: string; trips: number; total: Amounts; people: PersonStats[] };
+
+export type SignedIn = {
+  id: string;
+  kind: "guest" | "google" | "owner";
+  email: string | null;
+  name: string | null;
+  folder: string | null;
+  device: string;
+  signedInAt: string;
+  lastSeenAt: string;
+  /** This is the device that asks */
+  own: boolean;
 };
 
 export type ItemPage = { items: Item[]; nextPageToken: string | null };

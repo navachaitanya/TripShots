@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Dialog } from "radix-ui";
-import { Folder as FolderIcon, FolderPlus, Images, LayoutGrid, List, LogOut, Menu, Play, RefreshCw, Upload as UploadIcon, X } from "lucide-react";
+import { Folder as FolderIcon, FolderPlus, Images, LayoutGrid, List, LogIn, LogOut, Menu, Play, RefreshCw, Upload as UploadIcon, X } from "lucide-react";
 import { api, ApiError } from "@/lib/client";
 import { onUploaded, useUploads } from "@/lib/uploads";
 import type { Folder, Item, ItemPage, Session, Trip } from "@/lib/types";
@@ -127,12 +127,16 @@ export function TripShots() {
     />
   );
   const views = canUpload ? (["gallery", "upload"] as const) : (["gallery"] as const);
-  const account = session.signedIn && (
+  const account = !session.signedIn ? (
+    <div className="mt-auto border-t border-line pt-3">
+      <Link href="/admin" className="flex min-h-11 items-center gap-3 rounded-md px-3.5 font-semibold text-forest hover:bg-[#ebe4d4]"><LogIn size={18} aria-hidden /> Sign in</Link>
+    </div>
+  ) : (
     <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-2 pt-3 text-sm">
       <span className="min-w-0 truncate text-muted">{session.name ?? (session.role === "admin" ? "Admin" : "Passcode entered")}</span>
       <span className="flex shrink-0">
         {session.role === "admin" && <Link href="/admin" className="inline-flex min-h-11 items-center rounded-md px-2.5 font-semibold text-forest hover:bg-moss">Admin</Link>}
-        <button type="button" onClick={async () => { await api("session", { method: "DELETE" }).catch(() => {}); setMenuOpen(false); load(); }} className="grid size-11 place-items-center rounded-md text-forest hover:bg-moss" aria-label="Sign out"><LogOut size={18} /></button>
+        <button type="button" onClick={async () => { await api("session", { method: "DELETE" }).catch(() => {}); setMenuOpen(false); load(); }} className="inline-flex min-h-11 items-center gap-2 rounded-md px-2.5 font-semibold text-forest hover:bg-moss"><LogOut size={17} aria-hidden /> Sign out</button>
       </span>
     </div>
   );

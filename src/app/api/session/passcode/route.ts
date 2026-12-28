@@ -30,6 +30,6 @@ export const POST = (req: NextRequest) =>
     if (!(await matchesPasscode(passcode, settings.passcode.hash))) throw new DriveError(403, "wrong", "That is not the right passcode.");
     wasRight();
     const res = json({ ok: true });
-    res.headers.append("Set-Cookie", signIn(req, "guest", { version: settings.passcode.version }));
+    res.headers.append("Set-Cookie", await signIn(req, "guest", { version: settings.passcode.version }));
     return res;
   });

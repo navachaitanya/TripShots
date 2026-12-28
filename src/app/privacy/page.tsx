@@ -32,6 +32,7 @@ const sections = (open: boolean): { title: string; text: string[] }[] => [
     title: "Signing in",
     text: [
       "If a passcode is used, your browser keeps a cookie so you do not have to enter it again. If you sign in with Google, TripShots receives your name and email address and keeps them, with the time you last signed in, so the owner can decide who gets in. It gets no access to your Google Drive, photos or other data.",
+      "When you sign in, TripShots also keeps when you signed in, when you were last active, the kind of device and browser, and the folder you upload to. The owner can see this and sign a device out. It is deleted after 180 days without activity.",
       "A security check by Cloudflare Turnstile may run on the passcode page. Cloudflare then receives technical details about your browser to tell people from automated programs.",
     ],
   },

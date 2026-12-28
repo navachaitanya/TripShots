@@ -2,41 +2,84 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Switch } from "radix-ui";
-import { LogOut, Trash2, UserPlus } from "lucide-react";
-import { api, ApiError, formatDay, formatTime } from "@/lib/client";
-import type { AdminView, MemberRole } from "@/lib/types";
+import { Dialog, Switch } from "radix-ui";
+import { ChevronRight, CircleUser, Images, KeyRound, LayoutDashboard, LogOut, Menu, MonitorSmartphone, RefreshCw, Upload, Users, X } from "lucide-react";
+import { api, ApiError } from "@/lib/client";
+import type { AdminStats, AdminView, Session, SignedIn } from "@/lib/types";
+import { Accounts, SignedInNow, Totals, UploadsByPerson } from "./admin-people";
+import { field, messageOf, ROLE_NAMES, send, when } from "./admin-parts";
 import { Loader, Logo } from "./brand";
 
-const messageOf = (error: unknown) => (error instanceof ApiError ? error.message : "Something went wrong.");
-const send = <T,>(path: string, method: string, body: unknown) =>
-  api<T>(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-
-const field = "h-11 rounded-md border border-line bg-white px-3 text-base";
-const ROLE_NAMES: Record<MemberRole, string> = { pending: "Waiting for approval", viewer: "Can view", uploader: "Can view and upload", admin: "Admin", blocked: "Blocked" };
+const SECTIONS = [
+  { id: "overview", label: "Overview", Icon: LayoutDashboard },
+  { id: "uploads", label: "Uploads", Icon: Upload },
+  { id: "users", label: "Users", Icon: Users },
+  { id: "logins", label: "Logged in", Icon: MonitorSmartphone },
+  { id: "passcode", label: "Passcode", Icon: KeyRound },
+  { id: "google", label: "Google sign-in", Icon: CircleUser },
+] as const;
+type Section = (typeof SECTIONS)[number]["id"];
+const card = "divide-y divide-line rounded-lg border border-line bg-surface";
 
 export function Admin() {
   const [view, setView] = useState<AdminView | null>(null);
+  const [visitor, setVisitor] = useState<Session | null>(null);
+  const [stats, setStats] = useState<AdminStats | null>(null);
+  const [statsError, setStatsError] = useState<string | null>(null);
+  const [sessions, setSessions] = useState<SignedIn[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [section, setSection] = useState<Section>("overview");
+  const [menuOpen, setMenuOpen] = useState(false);
   const [state, setState] = useState<"loading" | "sign-in" | "ready" | "failed">("loading");
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  // Counting asks Google Drive, so it must not hold up the rest of the page.
+  const loadStats = useCallback(async (fresh: boolean) => {
+    setStatsError(null);
     try {
-      setView(await api<AdminView>("admin"));
-      setState("ready");
+      setStats(await api<AdminStats>(`admin/stats${fresh ? "?fresh" : ""}`));
     } catch (cause) {
-      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) return setState("sign-in");
-      setError(messageOf(cause));
-      setState("failed");
+      setStatsError(messageOf(cause));
     }
   }, []);
-  useEffect(() => void load(), [load]);
 
-  const change = useCallback(async (run: () => Promise<Partial<AdminView>>) => {
+  const load = useCallback(async () => {
+    try {
+      const [settings, session, signedIn] = await Promise.all([api<AdminView>("admin"), api<Session>("session"), api<{ sessions: SignedIn[] }>("admin/sessions")]);
+      setView(settings);
+      setVisitor(session);
+      setSessions(signedIn.sessions);
+      setState("ready");
+      return true;
+    } catch (cause) {
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) setState("sign-in");
+      else {
+        setError(messageOf(cause));
+        setState((old) => (old === "ready" ? old : "failed"));
+      }
+      return false;
+    }
+  }, []);
+
+  const open = useCallback(async () => { if (await load()) loadStats(false); }, [load, loadStats]);
+  useEffect(() => {
+    const wanted = SECTIONS.find(({ id }) => id === location.hash.slice(1));
+    if (wanted) setSection(wanted.id);
+    open();
+  }, [open]);
+
+  async function refresh() {
+    setRefreshing(true);
+    setError(null);
+    if (await load()) await loadStats(true);
+    setRefreshing(false);
+  }
+
+  /** Runs a change, and shows why when it is refused. */
+  const attempt = useCallback(async (run: () => Promise<void>) => {
     setError(null);
     try {
-      const changed = await run();
-      setView((old) => old && { ...old, ...changed });
+      await run();
       return true;
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) setState("sign-in");
@@ -45,6 +88,13 @@ export function Admin() {
     }
   }, []);
 
+  // Settings decide who still counts as signed in, so the list is read again after each change.
+  const change = useCallback((run: () => Promise<Partial<AdminView>>) => attempt(async () => {
+    const changed = await run();
+    setView((old) => old && { ...old, ...changed });
+    api<{ sessions: SignedIn[] }>("admin/sessions").then((result) => setSessions(result.sessions), () => {});
+  }), [attempt]);
+
   if (state === "loading") return <main className="grid min-h-dvh place-content-center"><Loader label="Opening the admin page" /></main>;
   if (state === "failed") {
     return (
@@ -52,49 +102,193 @@ export function Admin() {
         <Logo />
         <h1 className="mt-10 text-3xl font-bold tracking-tight">The admin page could not be loaded</h1>
         <p className="mt-2 text-muted">{error}</p>
-        <button type="button" onClick={load} className="btn mt-5 bg-forest text-white hover:bg-forest-deep">Try again</button>
+        <button type="button" onClick={open} className="btn mt-5 bg-forest text-white hover:bg-forest-deep">Try again</button>
       </main>
     );
   }
-  if (state === "sign-in" || !view) return <SignIn onDone={() => { setError(null); load(); }} />;
+  if (state === "sign-in" || !view || !visitor) return <SignIn onDone={() => { setError(null); open(); }} />;
 
   const patch = (body: object) => change(() => send<AdminView>("admin", "PATCH", body));
-  const open = !view.passcode.enabled && !view.google.enabled;
+  const isOpen = !view.passcode.enabled && !view.google.enabled;
+  const waiting = view.members.filter((m) => m.role === "pending").length;
+  const { superadmin } = visitor;
+  const title = SECTIONS.find(({ id }) => id === section)!.label;
+
+  function go(next: Section) {
+    setSection(next);
+    setMenuOpen(false);
+    setError(null);
+    history.replaceState(null, "", `#${next}`);
+    scrollTo(0, 0);
+  }
+
+  async function signOut() {
+    await api("session", { method: "DELETE" }).catch(() => {});
+    setMenuOpen(false);
+    setView(null);
+    setStats(null);
+    setState("sign-in");
+  }
+
+  const menu = (
+    <>
+      <nav aria-label="Admin sections">
+        <ul className="grid gap-1">
+          {SECTIONS.map(({ id, label, Icon }) => (
+            <li key={id}>
+              <button type="button" aria-current={id === section ? "page" : undefined} onClick={() => go(id)} className={`flex min-h-11 w-full items-center gap-3 rounded-md px-3 py-2 text-left ${id === section ? "bg-moss font-semibold text-forest-deep" : "hover:bg-[#ebe4d4]"}`}>
+                <Icon size={19} className={`shrink-0 ${id === section ? "text-forest" : "text-muted"}`} aria-hidden />
+                <span className="flex-1">{label}</span>
+                {id === "users" && waiting > 0 && <span className="text-sm font-semibold text-ochre">{waiting} waiting</span>}
+                {id === "logins" && <span className="text-sm tabular-nums text-muted">{sessions.length}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="mt-auto grid gap-1 border-t border-line pt-3">
+        <Link href="/" className="flex min-h-11 items-center gap-3 rounded-md px-3 hover:bg-[#ebe4d4]"><Images size={19} className="shrink-0 text-muted" aria-hidden /> View the trips</Link>
+        <button type="button" onClick={signOut} className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left hover:bg-[#ebe4d4]"><LogOut size={19} className="shrink-0 text-muted" aria-hidden /> Sign out</button>
+        <p className="truncate px-3 pt-1 text-sm text-muted">Signed in as {superadmin ? "superadmin" : visitor.name ?? visitor.email}</p>
+      </div>
+    </>
+  );
+
+  const counting = statsError ? (
+    <div role="alert" className="flex flex-wrap items-center gap-4 rounded-md border border-line bg-surface px-4 py-3">
+      <p className="text-clay">The uploads could not be counted. {statsError}</p>
+      <button type="button" onClick={() => loadStats(true)} className="btn border border-line hover:bg-moss">Try again</button>
+    </div>
+  ) : <div className="grid justify-center py-12"><Loader label="Counting the uploads" /></div>;
+
+  const switches: { to: Section; label: string; on: boolean }[] = [
+    { to: "uploads", label: "Uploads", on: view.uploads },
+    { to: "passcode", label: "Shared passcode", on: view.passcode.enabled },
+    { to: "passcode", label: "Security check", on: view.captcha.enabled },
+    { to: "google", label: "Google sign-in", on: view.google.enabled },
+  ];
 
   return (
-    <main className="mx-auto max-w-3xl px-4 pb-24 pt-6 md:px-6 md:pt-9">
-      <div className="flex items-center justify-between gap-4">
+    <div className="min-h-dvh md:grid md:grid-cols-[256px_1fr]">
+      <aside className="sticky top-0 hidden h-dvh flex-col gap-8 overflow-y-auto border-r border-line px-4 py-6 md:flex">
+        <Link href="/" className="self-start rounded-sm px-2" aria-label="TripShots home"><Logo /></Link>
+        {menu}
+      </aside>
+
+      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-sand px-4 pb-2 pt-[max(8px,env(safe-area-inset-top))] md:hidden">
         <Link href="/" className="rounded-sm" aria-label="TripShots home"><Logo /></Link>
-        <button type="button" className="btn px-3 text-forest hover:bg-moss" onClick={async () => { await api("session", { method: "DELETE" }).catch(() => {}); setView(null); setState("sign-in"); }}><LogOut size={18} aria-hidden /> Sign out</button>
-      </div>
-      <h1 className="mt-8 text-3xl font-bold tracking-tight md:text-4xl">Admin</h1>
-      <p className={`mt-2 ${open ? "text-ochre" : "text-muted"}`}>
-        {open
-          ? `Anyone with the link can see everything${view.uploads ? " and upload" : ""}.`
-          : `Visitors need ${[view.passcode.enabled && "the passcode", view.google.enabled && "an approved Google account"].filter(Boolean).join(" or ")}.`}
-      </p>
-      {error && <p role="alert" className="mt-4 rounded-md border border-clay bg-surface px-4 py-3 font-semibold text-clay">{error}</p>}
+        <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
+          <Dialog.Trigger className="btn border border-line bg-surface px-3.5"><Menu size={18} aria-hidden /> Menu</Dialog.Trigger>
+          <Dialog.Portal>
+            <Dialog.Overlay className="fixed inset-0 z-40 bg-night/50" />
+            <Dialog.Content aria-describedby={undefined} className="fixed inset-y-0 left-0 z-50 flex w-[min(320px,86vw)] flex-col gap-5 overflow-y-auto bg-sand px-4 pb-6 pt-[max(12px,env(safe-area-inset-top))] outline-none">
+              <div className="flex items-center justify-between pl-3">
+                <Dialog.Title className="text-xl font-bold tracking-tight">Admin</Dialog.Title>
+                <Dialog.Close className="grid size-11 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size={20} /></Dialog.Close>
+              </div>
+              {menu}
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      </header>
 
-      <div className="mt-8 divide-y divide-line rounded-lg border border-line bg-surface">
-        <Setting title="Uploads" text="Turn this off when everyone has added their photos. The gallery stays available." on={view.uploads} onChange={(on) => patch({ uploads: on })} />
+      <main className="min-w-0 max-w-5xl px-4 pb-24 pt-6 md:px-10 md:pt-9">
+        <div className="mb-7 flex items-center justify-between gap-4">
+          <h1 className="text-3xl font-bold tracking-tight md:text-4xl">{title}</h1>
+          <button type="button" onClick={refresh} disabled={refreshing} className="btn shrink-0 border border-line bg-surface px-3.5 hover:bg-moss disabled:opacity-60"><RefreshCw size={18} aria-hidden className={refreshing ? "motion-safe:animate-spin" : ""} /> Refresh</button>
+        </div>
+        {error && <p role="alert" className="mb-6 rounded-md border border-clay bg-surface px-4 py-3 font-semibold text-clay">{error}</p>}
 
-        <Setting title="Shared passcode" text="Everyone enters the same passcode once on each device." on={view.passcode.enabled} disabled={!view.passcode.isSet} onChange={(on) => patch({ passcode: on })}>
-          <PasscodeForm isSet={view.passcode.isSet} save={(newPasscode) => patch({ newPasscode })} />
-          <Choice id="passcode-role" label="People with the passcode" value={view.passcode.role} options={{ uploader: ROLE_NAMES.uploader, viewer: ROLE_NAMES.viewer }} onChange={(role) => patch({ passcodeRole: role })} />
-        </Setting>
+        {section === "overview" && (
+          <>
+            {stats && !statsError ? (
+              <>
+                <Totals stats={stats} />
+                <p className="mt-2 text-sm text-muted">In {stats.trips} {stats.trips === 1 ? "trip" : "trips"}. Counted in Google Drive {when(stats.at)}.</p>
+              </>
+            ) : counting}
+            <h2 className="mt-10 text-xl font-bold tracking-tight">Who can get in</h2>
+            <p className={`mt-1 ${isOpen ? "text-ochre" : "text-muted"}`}>
+              {isOpen
+                ? `Anyone with the link can see everything${view.uploads ? " and upload" : ""}.`
+                : `Visitors need ${[view.passcode.enabled && "the passcode", view.google.enabled && "an approved Google account"].filter(Boolean).join(" or ")}.`}
+            </p>
+            <ul className={`mt-4 ${card}`}>
+              {switches.map(({ to, label, on }) => (
+                <li key={label}>
+                  <button type="button" onClick={() => go(to)} className="flex min-h-12 w-full items-center gap-3 px-5 py-2.5 text-left hover:bg-moss">
+                    <span className="flex-1 font-medium">{label}</span>
+                    <span className={`font-semibold ${on ? "text-forest" : "text-muted"}`}>{on ? "On" : "Off"}</span>
+                    <ChevronRight size={18} className="text-muted" aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
 
-        <Setting title="Security check" text="Cloudflare Turnstile keeps automated programs from guessing the passcode." on={view.captcha.enabled} disabled={!view.captcha.ready && !view.captcha.enabled} onChange={(on) => patch({ captcha: on })}>
-          {!view.captcha.ready && <Missing keys="TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY" />}
-        </Setting>
+        {section === "uploads" && (
+          <>
+            <div className={card}>
+              <Setting title="Allow uploads" text="Turn this off when everyone has added their photos. The gallery stays available." on={view.uploads} onChange={(on) => patch({ uploads: on })} />
+            </div>
+            <h2 className="mt-10 text-xl font-bold tracking-tight">Uploads by person</h2>
+            {stats && !statsError ? (
+              <>
+                <UploadsByPerson people={stats.people} />
+                <p className="mt-2 text-sm text-muted">A person is a folder name. The last login is known once someone has logged in and uploaded to that folder.</p>
+              </>
+            ) : <div className="mt-4">{counting}</div>}
+          </>
+        )}
 
-        <Setting title="Google sign-in" text="People sign in with their Google account, and you decide what each one may do." on={view.google.enabled} disabled={!view.google.ready && !view.google.enabled} onChange={(on) => patch({ google: on })}>
-          {!view.google.ready && <Missing keys="GOOGLE_WEB_CLIENT_ID, GOOGLE_WEB_CLIENT_SECRET and SITE_URL" />}
-          <Choice id="new-accounts" label="New accounts" value={view.google.newAccounts} options={{ pending: ROLE_NAMES.pending, viewer: ROLE_NAMES.viewer, uploader: ROLE_NAMES.uploader }} onChange={(role) => patch({ newAccounts: role })} />
-        </Setting>
-      </div>
+        {section === "users" && (
+          <>
+            <p className="max-w-prose text-muted">People who sign in with Google. {view.google.enabled ? "Decide what each person may do." : "You can add them now. The roles apply once Google sign-in is on."}</p>
+            <Accounts view={view} superadmin={superadmin} change={change} />
+          </>
+        )}
 
-      <Members view={view} change={change} />
-    </main>
+        {section === "logins" && (
+          <>
+            <p className="max-w-prose text-muted">
+              {isOpen
+                ? "Friends do not log in while the site is open, so only admins appear here. Turn on the passcode or Google sign-in to see who is logged in."
+                : "Every device that is logged in, latest activity first."}
+            </p>
+            <SignedInNow sessions={sessions} superadmin={superadmin} onEnd={(id) => attempt(async () => setSessions((await send<{ sessions: SignedIn[] }>("admin/sessions", "DELETE", { id })).sessions))} />
+            {view.passcode.enabled && <p className="mt-2 max-w-prose text-sm text-muted">Everyone shares one passcode, so passcode visitors are named after the folder they upload to. To keep someone out after signing them out, change the passcode.</p>}
+          </>
+        )}
+
+        {section === "passcode" && (
+          <div className={card}>
+            <Setting title="Shared passcode" text="Everyone enters the same passcode once on each device." on={view.passcode.enabled} disabled={!view.passcode.isSet} onChange={(on) => patch({ passcode: on })}>
+              <PasscodeForm isSet={view.passcode.isSet} save={(newPasscode) => patch({ newPasscode })} />
+              <Choice id="passcode-role" label="People with the passcode" value={view.passcode.role} options={{ uploader: ROLE_NAMES.uploader, viewer: ROLE_NAMES.viewer }} onChange={(role) => patch({ passcodeRole: role })} />
+            </Setting>
+            <Setting title="Security check" text="Cloudflare Turnstile keeps automated programs from guessing the passcode." on={view.captcha.enabled} disabled={!view.captcha.ready && !view.captcha.enabled} onChange={(on) => patch({ captcha: on })}>
+              {!view.captcha.ready && <Missing keys="TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY" />}
+            </Setting>
+          </div>
+        )}
+
+        {section === "google" && (
+          <div className={card}>
+            <Setting title="Sign in with Google" text="People use their Google account, and you decide under Users what each one may do." on={view.google.enabled} disabled={!view.google.ready && !view.google.enabled} onChange={(on) => patch({ google: on })}>
+              {!view.google.ready && <Missing keys="GOOGLE_WEB_CLIENT_ID, GOOGLE_WEB_CLIENT_SECRET and SITE_URL" />}
+              <Choice id="new-accounts" label="New accounts" value={view.google.newAccounts} options={{ pending: ROLE_NAMES.pending, viewer: ROLE_NAMES.viewer, uploader: ROLE_NAMES.uploader }} onChange={(role) => patch({ newAccounts: role })} />
+              {view.google.redirectUri && (
+                <div>
+                  <p className="font-medium">Redirect address for the Google client</p>
+                  <p className="mt-1 select-all break-all rounded-md bg-sand px-3 py-2 font-mono text-sm">{view.google.redirectUri}</p>
+                </div>
+              )}
+            </Setting>
+          </div>
+        )}
+      </main>
+    </div>
   );
 }
 
@@ -150,48 +344,12 @@ function PasscodeForm({ isSet, save }: { isSet: boolean; save: (passcode: string
   );
 }
 
-function Members({ view, change }: { view: AdminView; change: (run: () => Promise<Partial<AdminView>>) => Promise<boolean> }) {
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<MemberRole>("uploader");
-  const put = (body: { email: string; role: MemberRole }) => change(() => send("admin/members", "PUT", body));
-  const order = { pending: 0, admin: 1, uploader: 2, viewer: 3, blocked: 4 };
-  const members = [...view.members].sort((a, b) => order[a.role] - order[b.role] || a.email.localeCompare(b.email));
-
-  return (
-    <section className="mt-12" aria-labelledby="people">
-      <h2 id="people" className="text-2xl font-bold tracking-tight">People</h2>
-      <p className="mt-1 text-muted">These rules apply while Google sign-in is on. You can add people before that.</p>
-      <form className="mt-5 flex flex-wrap items-end gap-2" onSubmit={async (e) => { e.preventDefault(); if (await put({ email, role })) setEmail(""); }}>
-        <div className="min-w-0 flex-1 basis-60">
-          <label htmlFor="member-email" className="mb-1.5 block font-medium">Google account email</label>
-          <input id="member-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" className={`${field} w-full`} />
-        </div>
-        <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value as MemberRole)} className={field}>
-          {(["viewer", "uploader", "admin"] as const).map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
-        </select>
-        <button type="submit" className="btn bg-forest text-white hover:bg-forest-deep"><UserPlus size={18} aria-hidden /> Add</button>
-      </form>
-      {members.length > 0 && (
-        <ul className="mt-5 divide-y divide-line rounded-lg border border-line bg-surface">
-          {members.map((m) => (
-            <li key={m.email} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-              <div className="min-w-0 flex-1 basis-56">
-                <p className="truncate font-medium">{m.name || m.email}</p>
-                <p className="truncate text-sm text-muted">{m.name && `${m.email} · `}{m.lastSignIn ? `Signed in ${formatDay(m.lastSignIn)}, ${formatTime(m.lastSignIn)}` : "Has not signed in yet"}</p>
-              </div>
-              <select aria-label={`Role of ${m.name || m.email}`} value={m.role} onChange={(e) => put({ email: m.email, role: e.target.value as MemberRole })} className={`${field} ${m.role === "pending" ? "border-ochre text-ochre" : ""}`}>
-                {(Object.keys(ROLE_NAMES) as MemberRole[]).map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
-              </select>
-              <button type="button" onClick={() => change(() => send("admin/members", "DELETE", { email: m.email }))} className="grid size-11 place-items-center rounded-md text-clay hover:bg-moss" aria-label={`Remove ${m.name || m.email}`}><Trash2 size={18} /></button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
 function SignIn({ onDone }: { onDone: () => void }) {
+  const [friends, setFriends] = useState<"open" | "sign-in" | null>(null);
+  useEffect(() => {
+    api<Session>("session").then((session) => setFriends(session.open ? "open" : "sign-in"), () => {});
+  }, []);
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -199,25 +357,27 @@ function SignIn({ onDone }: { onDone: () => void }) {
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-5 py-10">
       <Logo />
       <h1 className="mt-10 text-3xl font-bold tracking-tight">Admin sign-in</h1>
-      <p className="mt-2 text-muted">Enter the admin password that is set on the server.</p>
+      <p className="mt-2 text-muted">{friends === "open" ? "This is for the admin. Friends can open the trips without signing in." : "This is for the admin."}</p>
       <form className="mt-6" onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
         setError(null);
         try {
-          await send("admin/session", "POST", { password });
+          await send("admin/session", "POST", { username, password });
           onDone();
         } catch (cause) {
           setError(messageOf(cause));
         }
         setBusy(false);
       }}>
-        <label htmlFor="admin-password" className="mb-1.5 block font-semibold">Admin password</label>
+        <label htmlFor="admin-username" className="mb-1.5 block font-semibold">Username</label>
+        <input id="admin-username" required value={username} onChange={(e) => { setUsername(e.target.value); setError(null); }} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="h-12 w-full rounded-md border border-line bg-surface px-3.5 text-base" />
+        <label htmlFor="admin-password" className="mb-1.5 mt-4 block font-semibold">Password</label>
         <input id="admin-password" type="password" required value={password} onChange={(e) => { setPassword(e.target.value); setError(null); }} autoComplete="current-password" aria-invalid={Boolean(error)} aria-describedby={error ? "admin-error" : undefined} className={`h-12 w-full rounded-md border bg-surface px-3.5 text-base ${error ? "border-clay" : "border-line"}`} />
         {error && <p id="admin-error" role="alert" className="mt-1.5 text-sm font-semibold text-clay">{error}</p>}
         <button type="submit" disabled={busy} className="btn mt-4 w-full bg-forest text-white hover:bg-forest-deep disabled:opacity-60">{busy ? "Checking" : "Sign in"}</button>
       </form>
-      <Link href="/" className="mt-6 inline-flex min-h-11 items-center self-start text-sm text-muted underline underline-offset-4 hover:text-ink">Back to the trips</Link>
+      <Link href="/" className="mt-6 inline-flex min-h-11 items-center self-start text-sm text-muted underline underline-offset-4 hover:text-ink">{friends === "sign-in" ? "Friends sign in here" : "Back to the trips"}</Link>
     </main>
   );
 }

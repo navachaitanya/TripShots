@@ -236,6 +236,42 @@ export async function listItems(folderId: string, pageToken: string | null): Pro
   return { items: files.map(toItem), nextPageToken: page.nextPageToken ?? null };
 }
 
+export type StoredFile = { folderId: string; video: boolean; size: number; uploadedAt: string };
+type Stored = { at: number; trips: Trip[]; files: StoredFile[] };
+let storedCache: Stored | null = null;
+let storedPending: Promise<Stored> | null = null;
+
+/** Every photo and video in all trips, for the totals on the admin page. */
+export async function listStoredFiles(fresh: boolean): Promise<Stored> {
+  if (storedCache && Date.now() - storedCache.at < (fresh ? 3_000 : 60_000)) return storedCache;
+  storedPending ??= (async () => {
+    const trips = await listTrips(3_000);
+    const folders = trips.flatMap((t) => [t.id, ...t.people.map((p) => p.id)]);
+    const files: StoredFile[] = [];
+    for (let i = 0; i < folders.length; i += 40) {
+      const group = folders.slice(i, i + 40);
+      let pageToken = "";
+      do {
+        const page = await list({
+          q: `(${inParents(group)}) and trashed = false and (mimeType contains 'image/' or mimeType contains 'video/')`,
+          fields: "nextPageToken,files(id,mimeType,size,createdTime,parents)",
+          pageSize: "1000",
+          ...(pageToken && { pageToken }),
+        });
+        for (const f of page.files) {
+          const folderId = f.parents?.find((id) => group.includes(id));
+          if (folderId && isMedia(f.mimeType)) files.push({ folderId, video: f.mimeType.startsWith("video/"), size: Number(f.size ?? 0), uploadedAt: f.createdTime });
+        }
+        pageToken = page.nextPageToken ?? "";
+      } while (pageToken);
+    }
+    return (storedCache = { at: Date.now(), trips, files });
+  })().finally(() => {
+    storedPending = null;
+  });
+  return storedPending;
+}
+
 /** File metadata, after checking the file is a photo or video inside one of the trips. */
 export async function requireFile(id: string): Promise<DriveFile> {
   if (!/^[\w-]{5,200}$/.test(id)) throw new DriveError(404, "not_found", "File not found.");

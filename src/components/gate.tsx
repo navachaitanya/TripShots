@@ -110,7 +110,10 @@ export function Gate({ session, onEnter }: { session: Session; onEnter: () => vo
         </>
       )}
       {!session.passcode && !session.google && !session.waiting && <p className="mt-4 font-semibold text-clay">Sign-in is not available right now. Ask the owner of this site.</p>}
-      <Link href="/privacy" className="mt-8 inline-flex min-h-11 items-center self-start text-sm text-muted underline underline-offset-4 hover:text-ink">Privacy policy</Link>
+      <div className="mt-8 flex flex-wrap gap-x-6 text-sm text-muted">
+        <Link href="/privacy" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-ink">Privacy policy</Link>
+        <Link href="/admin" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-ink">Admin sign-in</Link>
+      </div>
     </main>
   );
 }

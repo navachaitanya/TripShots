@@ -13,6 +13,7 @@ services:
       GOOGLE_REFRESH_TOKEN: demo
       DRIVE_ROOT_FOLDER: root-folder
       APP_SECRET: demo-only-not-a-secret-0123456789abcdef
+      ADMIN_USERNAME: superadmin
       ADMIN_PASSWORD: demo-admin-password
       SITE_URL: http://localhost:${TRIPSHOTS_DEMO_PORT:-3101}
       GOOGLE_WEB_CLIENT_ID: demo-web

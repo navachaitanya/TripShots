@@ -30,6 +30,7 @@ export const previewUrl = (id: string, width: 480 | 2048) => `${BASE}/api/previe
 export const mediaUrl = (id: string) => `${BASE}/api/media/${id}`;
 
 export function formatSize(bytes: number): string {
+  if (!bytes) return "0 KB";
   if (bytes < 1e6) return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
   if (bytes < 1e9) return `${(bytes / 1e6).toFixed(1)} MB`;
   return `${(bytes / 1e9).toFixed(2)} GB`;

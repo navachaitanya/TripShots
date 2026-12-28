@@ -100,10 +100,19 @@ const statuses = async (visit) => {
 const sample = (await request(`items?folder=${mine.id}`)).body.items[0];
 const owner = visitor("10.0.0.9");
 check("the admin page needs a sign-in", (await owner("admin")).status === 403);
-check("a wrong admin password is refused", (await owner("admin/session", { method: "POST", body: { password: "wrong" } })).status === 403);
-check("the admin password works", (await owner("admin/session", { method: "POST", body: { password: "demo-admin-password" } })).status === 200);
+check("a wrong admin password is refused", (await owner("admin/session", { method: "POST", body: { username: "superadmin", password: "wrong" } })).status === 403);
+check("a wrong admin username is refused", (await owner("admin/session", { method: "POST", body: { username: "admin", password: "demo-admin-password" } })).status === 403);
+check("the superadmin can sign in", (await owner("admin/session", { method: "POST", body: { username: "superadmin", password: "demo-admin-password" } })).status === 200);
 const before = (await owner("admin")).body;
 check("everything starts switched off", !before.passcode.enabled && !before.google.enabled && !before.captcha.enabled && before.uploads, before);
+const stats = (await owner("admin/stats?fresh")).body;
+const mineStats = stats?.people.find((p) => p.name === person);
+check("uploads are counted per person", mineStats?.photos === 1 && mineStats.videos === 1 && mineStats.photoBytes === 70_001 && mineStats.videoBytes === 12 * 1024 * 1024 + 7 && Boolean(mineStats.lastUpload), mineStats);
+const sum = (key) => stats.people.reduce((n, p) => n + p[key], 0);
+check("the totals match the people", ["photos", "videos", "photoBytes", "videoBytes"].every((key) => stats.total[key] === sum(key)), stats.total);
+check("files are counted once each", stats.total.photos >= 76 && stats.people.some((p) => p.name === null && p.photos === 18), stats.total);
+const signedIn = async () => (await owner("admin/sessions")).body.sessions;
+check("the superadmin is listed as logged in", (await signedIn()).some((s) => s.own && s.kind === "owner"));
 const set = async (body) => {
   const result = await owner("admin", { method: "PATCH", body });
   if (result.status >= 500) check(`settings can be saved: ${JSON.stringify(body)}`, false, result.body);
@@ -125,6 +134,18 @@ try {
   check("a wrong passcode is refused", (await guest("session/passcode", { method: "POST", body: { passcode: "three blue hills" } })).status === 403);
   check("the right passcode works", (await guest("session/passcode", { method: "POST", body: { passcode: " three green hills " } })).status === 200);
   check("a guest can view and upload, but not manage", JSON.stringify(await statuses(guest)) === JSON.stringify([200, 200, 200, 404, 200, 200, 410, 410, 403, 403, 403]), await statuses(guest));
+  const seen = (await signedIn()).find((s) => s.kind === "guest" && s.folder === person);
+  check("a passcode login is listed with its folder", Boolean(seen), await signedIn());
+  check("the last login shows for the person", (await owner("admin/stats")).body.people.find((p) => p.name === person)?.lastSignIn === seen?.signedInAt);
+  check("guests cannot see or end logins", (await Promise.all([guest("admin/stats"), guest("admin/sessions"), guest("admin/sessions", { method: "DELETE", body: { id: seen?.id } })])).every((r) => r.status === 403));
+  await owner("admin/sessions", { method: "DELETE", body: { id: seen?.id } });
+  check("an ended login no longer works", (await guest("folders")).status === 401 && !(await signedIn()).some((s) => s.id === seen?.id));
+  const copied = await guest("session/passcode", { method: "POST", body: { passcode: "three green hills" } });
+  const cookie = copied.headers.getSetCookie()[0].split(";")[0];
+  const works = (await visitor()("folders", { headers: { cookie } })).status;
+  await guest("session", { method: "DELETE" });
+  check("signing out also ends a copied cookie", works === 200 && (await visitor()("folders", { headers: { cookie } })).status === 401, works);
+  await guest("session/passcode", { method: "POST", body: { passcode: "three green hills" } });
   await set({ passcodeRole: "viewer" });
   check("a guest can be limited to viewing", JSON.stringify((await statuses(guest)).slice(4, 8)) === "[403,403,403,403]");
   await set({ passcodeRole: "uploader", uploads: false });
@@ -153,6 +174,13 @@ try {
     allowed[value] = [result[0], result[5], result[8]].join();
   }
   check("roles apply at once", JSON.stringify(allowed) === JSON.stringify({ viewer: "200,403,403", uploader: "200,200,403", admin: "200,200,200", blocked: "401,401,401" }), allowed);
+  await role("admin");
+  const byAsha = (method, email, value) => asha("admin/members", { method, body: { email, role: value } });
+  const ownerId = (await signedIn()).find((s) => s.kind === "owner").id;
+  const refused = await Promise.all([byAsha("PUT", "x@example.test", "admin"), byAsha("DELETE", "asha@example.test"), asha("admin/sessions", { method: "DELETE", body: { id: ownerId } })]);
+  check("admins cannot make admins, remove admins or sign out the superadmin", refused.every((r) => r.status === 403), refused.map((r) => r.status));
+  check("admins can manage other people", (await byAsha("PUT", "y@example.test", "viewer")).status === 200);
+  check("a Google login is listed", (await signedIn()).some((s) => s.email === "asha@example.test"));
   await owner("admin/members", { method: "DELETE", body: { email: "asha@example.test" } });
   check("a removed person is signed out", (await asha("folders")).status === 401);
 
@@ -164,7 +192,7 @@ try {
   check("guessing is stopped after 10 tries", (await guesser("session/passcode", { method: "POST", body: { passcode: "three other hills" } })).status === 429);
   check("others can still sign in", (await visitor("10.0.0.7")("session/passcode", { method: "POST", body: { passcode: "three other hills" } })).status === 200);
 } finally {
-  await owner("admin/members", { method: "DELETE", body: { email: "x@example.test" } });
+  for (const email of ["x@example.test", "y@example.test"]) await owner("admin/members", { method: "DELETE", body: { email } });
   await set({ passcode: false, google: false, captcha: false, uploads: true });
 }
 check("the site is open again", (await request("folders")).status === 200);

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { requireRole, requireSameSite } from "@/lib/access";
 import { DriveError } from "@/lib/drive";
+import { redirectUri } from "@/lib/google-sign-in";
 import { json, respond } from "@/lib/http";
 import { changeSettings, hashPasscode, readSettings, ready, type Settings } from "@/lib/settings";
 import type { AdminView } from "@/lib/types";
@@ -10,7 +11,7 @@ const view = (s: Settings): AdminView => ({
   uploads: s.uploads,
   passcode: { enabled: s.passcode.enabled, isSet: Boolean(s.passcode.hash), role: s.passcode.role },
   captcha: { enabled: s.captcha.enabled, ready: ready.captcha() },
-  google: { enabled: s.google.enabled, ready: ready.google(), newAccounts: s.google.newAccounts },
+  google: { enabled: s.google.enabled, ready: ready.google(), newAccounts: s.google.newAccounts, redirectUri: process.env.SITE_URL ? redirectUri() : null },
   members: s.members,
 });
 

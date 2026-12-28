@@ -26,8 +26,8 @@ const DEFAULTS: Settings = {
   members: [],
 };
 
-const DIR = process.env.DATA_DIR ?? join(process.cwd(), "data");
-const FILE = join(DIR, "settings.json");
+export const DATA_DIR = process.env.DATA_DIR ?? join(process.cwd(), "data");
+const FILE = join(DATA_DIR, "settings.json");
 
 // Routes can be bundled separately, so what they must share lives on globalThis.
 const shared = globalThis as typeof globalThis & {
@@ -57,7 +57,7 @@ export function changeSettings(change: (draft: Settings) => void | Promise<void>
     const draft = structuredClone(await readSettings());
     await change(draft);
     try {
-      await mkdir(DIR, { recursive: true });
+      await mkdir(DATA_DIR, { recursive: true });
       const temporary = `${FILE}.${randomBytes(4).toString("hex")}`;
       await writeFile(temporary, JSON.stringify(draft, null, 2), { mode: 0o600 });
       await rename(temporary, FILE);

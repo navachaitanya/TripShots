@@ -2,16 +2,19 @@ import type { NextRequest } from "next/server";
 import { requireRole, requireSameSite } from "@/lib/access";
 import { DriveError } from "@/lib/drive";
 import { json, respond } from "@/lib/http";
-import { changeSettings } from "@/lib/settings";
+import { changeSettings, readSettings } from "@/lib/settings";
 
 const ROLES = ["pending", "viewer", "uploader", "admin", "blocked"];
 
 async function begin(req: NextRequest) {
   requireSameSite(req);
-  await requireRole(req, "admin");
+  const { superadmin } = await requireRole(req, "admin");
   const body = await req.json().catch(() => null);
   const email = String(body?.email ?? "").trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new DriveError(400, "bad_request", "Enter a full email address.");
+  // Admins manage everyone else. Who is an admin is up to the superadmin.
+  const isAdmin = (await readSettings()).members.some((m) => m.email === email && m.role === "admin");
+  if (!superadmin && (isAdmin || body.role === "admin")) throw new DriveError(403, "forbidden", "Only the superadmin can add, change or remove admins.");
   return { email, role: body.role };
 }
 

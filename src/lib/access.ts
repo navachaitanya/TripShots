@@ -1,8 +1,9 @@
 import "server-only";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { DriveError } from "./drive";
 import { seal, unseal } from "./seal";
+import { deviceName, endSession, setSessionFolder, startSession, resumeSession, type SignInRecord } from "./sessions";
 import { captchaActive, readSettings, ready, type Settings } from "./settings";
 import type { Role, Session } from "./types";
 
@@ -14,12 +15,6 @@ const COOKIES = {
 } as const;
 type Kind = keyof typeof COOKIES;
 
-type Contents = {
-  guest: { version: string };
-  google: { email: string; name: string };
-  owner: { password: string };
-};
-
 const RANK: Record<Role, number> = { viewer: 1, uploader: 2, admin: 3 };
 
 export function cookie(req: NextRequest, name: string, value: string, seconds: number): string {
@@ -27,25 +22,55 @@ export function cookie(req: NextRequest, name: string, value: string, seconds: n
   return `${name}=${value}; Path=/TripShots; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure}`;
 }
 
-export function signIn<K extends Kind>(req: NextRequest, kind: K, contents: Contents[K]): string {
+const KINDS = Object.keys(COOKIES) as Kind[];
+const idFrom = (req: NextRequest, kind: Kind) => unseal<{ id: string }>(kind, req.cookies.get(COOKIES[kind].name)?.value)?.id ?? null;
+export const currentIds = (req: NextRequest) => KINDS.map((kind) => idFrom(req, kind)).filter((id) => id !== null);
+
+/** Records the sign-in and returns its cookie. */
+export async function signIn(req: NextRequest, kind: Kind, who: { version?: string; email?: string; name?: string }): Promise<string> {
   const { name, seconds } = COOKIES[kind];
-  return cookie(req, name, seal(kind, contents, seconds), seconds);
+  const old = idFrom(req, kind);
+  if (old) await endSession(old).catch(() => {});
+  const id = await startSession({ kind, version: who.version ?? "", email: who.email ?? null, name: who.name ?? null, device: deviceName(req.headers.get("user-agent")) }, seconds);
+  return cookie(req, name, seal(kind, { id }, seconds), seconds);
 }
 
-export const signOut = (req: NextRequest) => Object.values(COOKIES).map(({ name }) => cookie(req, name, "", 0));
+export async function signOut(req: NextRequest): Promise<string[]> {
+  for (const id of currentIds(req)) await endSession(id).catch((error) => console.error("The sign-out cannot be saved:", error));
+  return Object.values(COOKIES).map(({ name }) => cookie(req, name, "", 0));
+}
 
-const read = <K extends Kind>(req: NextRequest, kind: K) => {
-  const value = req.cookies.get(COOKIES[kind].name)?.value;
-  return value ? unseal<Contents[K]>(kind, value) : null;
+const read = async (req: NextRequest, kind: Kind) => {
+  const id = idFrom(req, kind);
+  return id ? resumeSession(id, kind) : null;
 };
 
-const digest = (value: string) => createHash("sha256").update(value).digest();
-const fingerprint = () => digest(`owner:${process.env.ADMIN_PASSWORD}`).toString("base64url");
-export const adminReady = () => (process.env.ADMIN_PASSWORD ?? "").length >= 12;
+/** Remembers which folder a signed-in device uploads to, for the admin page. */
+export async function noteFolder(req: NextRequest, folder: string): Promise<void> {
+  for (const id of currentIds(req)) await setSessionFolder(id, folder);
+}
 
-export function checkAdminPassword(password: string): Contents["owner"] | null {
-  if (!adminReady() || !timingSafeEqual(digest(password), digest(process.env.ADMIN_PASSWORD!))) return null;
-  return { password: fingerprint() };
+const digest = (value: string) => createHash("sha256").update(value).digest();
+const same = (a: string, b: string) => timingSafeEqual(digest(a), digest(b));
+const superadmin = () => ({ username: process.env.ADMIN_USERNAME?.trim() ?? "", password: process.env.ADMIN_PASSWORD ?? "" });
+/** Changes with the username or password, which signs the superadmin out everywhere. */
+const adminVersion = () => createHmac("sha256", process.env.APP_SECRET ?? "").update(JSON.stringify(superadmin())).digest("base64url");
+export const adminReady = () => Boolean(superadmin().username) && superadmin().password.length >= 12;
+
+/** Returns the version to sign in with, or null when the username or password is wrong. */
+export function checkSuperadmin(username: string, password: string): string | null {
+  if (!adminReady()) return null;
+  const right = superadmin();
+  const results = [same(username.trim(), right.username), same(password, right.password)];
+  return results.every(Boolean) ? adminVersion() : null;
+}
+
+/** Whether a sign-in still counts under the current settings. */
+export function allowedIn(record: SignInRecord, settings: Settings): boolean {
+  if (record.kind === "owner") return adminReady() && record.version === adminVersion();
+  if (record.kind === "guest") return settings.passcode.enabled && record.version === settings.passcode.version;
+  const role = settings.google.enabled && settings.members.find((m) => m.email === record.email)?.role;
+  return Boolean(role) && role !== "pending" && role !== "blocked";
 }
 
 export const isOpen = (settings: Settings) => !settings.passcode.enabled && !settings.google.enabled;
@@ -61,12 +86,12 @@ export async function getSession(req: NextRequest): Promise<Session> {
   if (isOpen(settings)) roles.push("uploader");
 
   if (settings.passcode.enabled) {
-    const guest = read(req, "guest");
-    if (guest && guest.version === settings.passcode.version) roles.push(settings.passcode.role);
+    const guest = await read(req, "guest");
+    if (guest && allowedIn(guest, settings)) roles.push(settings.passcode.role);
   }
 
   if (settings.google.enabled) {
-    const account = read(req, "google");
+    const account = await read(req, "google");
     const member = account && settings.members.find((m) => m.email === account.email);
     if (account && member) {
       ({ name, email } = account);
@@ -75,8 +100,9 @@ export async function getSession(req: NextRequest): Promise<Session> {
     }
   }
 
-  const owner = read(req, "owner");
-  if (owner && adminReady() && owner.password === fingerprint()) roles.push("admin");
+  const ownerRecord = await read(req, "owner");
+  const owner = Boolean(ownerRecord && allowedIn(ownerRecord, settings));
+  if (owner) roles.push("admin");
 
   let role = roles.sort((a, b) => RANK[b] - RANK[a])[0] ?? null;
   if (role === "uploader" && !settings.uploads) role = "viewer";
@@ -87,7 +113,8 @@ export async function getSession(req: NextRequest): Promise<Session> {
     email,
     waiting: waiting && !role,
     open: isOpen(settings),
-    signedIn: Boolean(email) || Boolean(owner) || (settings.passcode.enabled && Boolean(role)),
+    superadmin: owner,
+    signedIn: Boolean(email) || owner || (settings.passcode.enabled && Boolean(role)),
     passcode: settings.passcode.enabled,
     google: settings.google.enabled && ready.google(),
     captchaKey: captchaActive(settings) ? process.env.TURNSTILE_SITE_KEY! : null,
