@@ -91,6 +91,9 @@ warn_low_memory() {
 
 compose() { "${DOCKER[@]}" compose -f compose.yaml "$@"; }
 
+# Older versions of Compose have no time limit of their own.
+start_and_wait() { timeout --foreground 120 "${DOCKER[@]}" compose -f compose.yaml up -d --no-build --wait; }
+
 deploy() {
   local had_previous=no
   if "${DOCKER[@]}" image inspect tripshots:latest >/dev/null 2>&1; then
@@ -101,12 +104,12 @@ deploy() {
   warn_low_memory
   compose build --pull || die "The build failed. The running version was not changed."
   say "Starting TripShots"
-  if ! compose up -d --wait --wait-timeout 60; then
+  if ! start_and_wait; then
     compose logs --tail 40 app || true
     [[ "$had_previous" == yes ]] || die "TripShots did not start. The log is above."
     say "The new version did not start. Putting the previous one back"
     "${DOCKER[@]}" tag tripshots:previous tripshots:latest
-    compose up -d --no-build --wait --wait-timeout 60 || die "The previous version did not start either."
+    start_and_wait || die "The previous version did not start either."
     die "The update failed, and the previous version is running again."
   fi
   # Removes only old TripShots images, not those of other projects.
@@ -127,10 +130,12 @@ check_drive() {
 connect_nginx() {
   [[ -n "$DOMAIN" ]] || return 0
   say "Connecting nginx for $DOMAIN"
-  command -v nginx >/dev/null || [[ -x /usr/sbin/nginx ]] || die "nginx is not installed. Run: sudo dnf install nginx"
+  command -v nginx >/dev/null || [[ -x /usr/sbin/nginx ]] || die "nginx is not installed. Install it (Ubuntu: sudo apt install nginx, Oracle Linux: sudo dnf install nginx), then run this again."
   local port=${TRIPSHOTS_PORT:-3100} site=/etc/nginx/conf.d/tripshots.conf created=no
   sed "s/127\.0\.0\.1:3100/127.0.0.1:$port/" deploy/tripshots.locations.conf | sudo tee /etc/nginx/tripshots.locations.conf >/dev/null
-  if ! sudo grep -rqsF "$DOMAIN" /etc/nginx/nginx.conf /etc/nginx/conf.d; then
+  # Oracle Linux keeps sites in conf.d. Ubuntu also uses sites-enabled, which holds links (-R follows them).
+  local places=(/etc/nginx/nginx.conf /etc/nginx/conf.d /etc/nginx/sites-enabled)
+  if ! sudo grep -RqsE "^[[:space:]]*server_name([[:space:]][^;#]*)?[[:space:]]${DOMAIN//./\\.}[[:space:];]" "${places[@]}"; then
     sed "s/www\.domain-name\.com/$DOMAIN/" deploy/nginx-site.conf | sudo tee "$site" >/dev/null
     created=yes
   fi
@@ -144,7 +149,7 @@ connect_nginx() {
   fi
   sudo systemctl enable --now nginx
   sudo systemctl reload nginx
-  if ! sudo grep -rqsE '^[[:space:]]*include[[:space:]]+/etc/nginx/tripshots\.locations\.conf;' /etc/nginx/nginx.conf /etc/nginx/conf.d; then
+  if ! sudo grep -RqsE '^[[:space:]]*include[[:space:]]+/etc/nginx/tripshots\.locations\.conf;' "${places[@]}"; then
     echo "$DOMAIN already has an nginx site. Add this line inside its HTTPS server block:"
     echo "    include /etc/nginx/tripshots.locations.conf;"
     echo "Then run: sudo nginx -t && sudo systemctl reload nginx"

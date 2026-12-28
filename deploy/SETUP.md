@@ -53,10 +53,16 @@ Use a private repository. `.gitignore` keeps `.env.local` out of it.
     git commit -m "TripShots"
     gh repo create TripShots --private --source . --push
 
-## 5. Server (Oracle Linux)
-The server needs git and permission to read the private repository. A read-only deploy key does that:
+## 5. Server (Ubuntu or Oracle Linux)
+Install git and nginx. On Ubuntu also install Docker with the Compose plugin (https://docs.docker.com/engine/install/ubuntu/);
+on Oracle Linux the script installs Docker itself.
 
-    sudo dnf install -y git
+    sudo apt install -y git nginx        # Ubuntu
+    sudo dnf install -y git nginx        # Oracle Linux
+
+If the repository is private, the server needs permission to read it. A read-only deploy key does that
+(for a public repository, clone the `https://` address instead):
+
     ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""      # skip if this file already exists
     cat ~/.ssh/id_ed25519.pub                             # add in GitHub: repository Settings > Deploy keys
 
@@ -78,7 +84,18 @@ if the new one does not start:
 Point the domain's DNS A record to the server first. Ports 80 and 443 must be open in the server firewall
 and, on Oracle Cloud, in the security list:
 
+    # Oracle Linux
     sudo firewall-cmd --permanent --add-service=http --add-service=https && sudo firewall-cmd --reload
+    sudo dnf install -y oracle-epel-release-el$(rpm -E %rhel)
+    sudo dnf install -y certbot python3-certbot-nginx
+    sudo systemctl enable --now certbot-renew.timer
+
+    # Ubuntu on Oracle Cloud, only if ports 80 and 443 are still blocked by the server
+    sudo iptables -I INPUT 1 -p tcp -m multiport --dports 80,443 -j ACCEPT
+    sudo netfilter-persistent save
+    sudo apt install -y certbot python3-certbot-nginx
+
+    # Both
     sudo certbot --nginx -d www.domain-name.com
 
 If the domain already has an nginx site with HTTPS, skip certbot. The script then prints one `include` line to

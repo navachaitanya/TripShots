@@ -30,7 +30,7 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
 
 ## Decisions (2026-12-28)
 - Stack: Next.js (App Router), TypeScript, Tailwind. Look: forest green and warm sand.
-- Hosting: owner's Oracle Linux server, nginx reverse proxy, Let's Encrypt certificate.
+- Hosting: owner's Oracle Cloud VM (Ubuntu), chaitanya.io/TripShots/, nginx reverse proxy, Let's Encrypt certificate.
 - Access now: fully open, only a name is asked. Once everyone has uploaded, add a shared trip
   passcode, usable with or without Google sign-in, plus Cloudflare Turnstile or Google reCAPTCHA.
 - Uploads pass through the app server in 8 MB chunks to a Drive resumable session, unchanged.
