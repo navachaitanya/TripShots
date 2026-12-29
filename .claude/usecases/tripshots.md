@@ -57,8 +57,9 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
 - Trips (2026-12-29): admins create and rename trips and folders at Admin > Trips. Deleting stays in Google Drive. An account
   that is linked to a renamed folder follows, unless another trip still has the old name.
 - Details (2026-12-29): every number on the admin pages opens what is behind it (visitors, shared links, people, trips).
-- Size (2026-12-29): everything is in rem; the root is 17 px on phones, 18 px on computers, 19 px on very wide screens. The
-  sidebar starts at 68rem. Gallery tiles load 480, 800 or 1280 px previews, depending on the screen.
+- Size (2026-12-29): everything is in rem and compact, as the owner asked (smaller and crisp, not larger): the root is
+  15 px on phones, 14 px on computers, 16 px from 2560 px and 19 px from 3520 px. The sidebar starts at 60rem and the
+  gallery fits as many tiles as the screen allows. Gallery tiles load 480, 800 or 1280 px previews, depending on the screen.
 - Google users and folders (2026-12-29): an admin can link a Google account to an existing folder name (all trips). It is then
   the preselected upload folder and the name shown.
 - Folder access per Google user (2026-12-29): all folders, chosen ones (whole trips or single folders, plus the linked one) or

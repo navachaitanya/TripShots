@@ -538,7 +538,7 @@ function TripGallery({ trip, person, admin, onUpload, onRefresh }: { trip: Trip;
             : <button type="button" disabled={!picked.length} onClick={() => setDownload({ folderId: folder.id, title: `Download ${picked.length} files`, ids: picked.map((i) => i.id) })} className="btn bg-forest px-3 text-white hover:bg-forest-deep disabled:opacity-45" aria-label="Download the selected files"><Download size="1.125rem" aria-hidden /><span className="hidden sm:inline">Download</span></button>}
         </div>
       ) : (
-      <div className="mb-7 grid grid-cols-[minmax(0,1fr)] gap-3 2xl:flex 2xl:items-center 2xl:justify-between">
+      <div className="mb-7 grid grid-cols-[minmax(0,1fr)] gap-3 min-[88rem]:flex min-[88rem]:items-center min-[88rem]:justify-between">
         {/* On phones: one row of equal buttons with the icon above the name. */}
         <div className="grid auto-cols-[minmax(0,1fr)] grid-flow-col gap-2 md:flex md:gap-3 max-md:[&>button]:min-h-16 max-md:[&>button]:flex-col max-md:[&>button]:gap-1 max-md:[&>button]:px-1 max-md:[&>button]:text-[0.8125rem] sm:max-md:[&>button]:text-[0.9375rem]">
         {onUpload && <button type="button" onClick={onUpload} className="btn bg-forest text-white hover:bg-forest-deep"><UploadIcon size="1.125rem" aria-hidden /> <span>Upload<span className="max-md:hidden"> yours</span></span></button>}

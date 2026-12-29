@@ -170,10 +170,10 @@ export function Accounts({ view, superadmin, change }: { view: AdminView; supera
 
 /** One person: who it is on the left, the choices in rows next to it on wide screens. */
 const Person = ({ member, remove, children }: { member: Member; remove: React.ReactNode; children: React.ReactNode }) => (
-  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3 2xl:grid-cols-[17rem_minmax(0,1fr)_auto]">
+  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3 xl:grid-cols-[17rem_minmax(0,1fr)_auto]">
     <Who member={member} />
-    <div className="2xl:order-last">{remove}</div>
-    <div className="col-span-2 grid gap-3 2xl:col-span-1">{children}</div>
+    <div className="xl:order-last">{remove}</div>
+    <div className="col-span-2 grid gap-3 xl:col-span-1">{children}</div>
   </div>
 );
 

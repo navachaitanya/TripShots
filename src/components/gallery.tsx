@@ -42,14 +42,14 @@ export function Gallery({ items, sort, layout, onOpen, locked, selected, onToggl
             <h2 className="font-sans text-[0.9375rem] font-semibold text-muted">{day}</h2>
             {selected && <DayToggle ids={entries.filter(({ item }) => !locked(item)).map(({ item }) => item.id)} selected={selected} onToggle={onToggle} />}
           </div>
-          {layout === "list" ? <Rows entries={entries} onOpen={onOpen} locked={locked} selected={selected} onToggle={onToggle} onPeople={onPeople} /> : <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 sm:gap-x-3 lg:grid-cols-4 2xl:grid-cols-5 min-[120rem]:grid-cols-6">
+          {layout === "list" ? <Rows entries={entries} onOpen={onOpen} locked={locked} selected={selected} onToggle={onToggle} onPeople={onPeople} /> : <ul className="grid grid-cols-3 gap-x-1.5 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] sm:gap-x-2.5 sm:gap-y-4">
             {entries.map(({ item, index }) => (
               <li key={item.id}>
                 <button type="button" {...action(item, index, { locked, selected, onToggle, onOpen })} className="group block w-full text-left disabled:opacity-45">
                   <Thumb item={item} picked={selected && !locked(item) ? selected.has(item.id) : undefined} />
                   <span className="mt-1.5 flex items-baseline justify-between gap-2 px-0.5 text-sm">
                     <span className="truncate font-medium">{byFileName(sort) ? item.name : (item.uploader ?? "From Drive")}</span>
-                    {!byFileName(sort) && <span className="shrink-0 text-muted">{inTile(item, sort)}</span>}
+                    {!byFileName(sort) && <span className="shrink-0 text-muted max-sm:hidden">{inTile(item, sort)}</span>}
                   </span>
                 </button>
                 <SocialLine item={item} onPeople={selected ? null : onPeople} />
@@ -126,7 +126,7 @@ function Thumb({ item, small = false, picked }: { item: Item; small?: boolean; p
           key={attempt}
           // A preview's size is its longer side and the tile is square, so what counts is the shorter side: about three quarters.
           srcSet={([[480, 360], [800, 600], [1280, 960]] as const).map(([size, short]) => `${source(size)} ${short}w`).join(", ")}
-          sizes={small ? "4rem" : "(min-width: 120rem) 15vw, (min-width: 96rem) 17vw, (min-width: 64rem) 21vw, (min-width: 48rem) 24vw, (min-width: 40rem) 32vw, 48vw"}
+          sizes={small ? "4rem" : "(min-width: 40rem) 14rem, 32vw"}
           src={source(480)}
           alt=""
           loading="lazy"

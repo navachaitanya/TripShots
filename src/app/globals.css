@@ -20,8 +20,8 @@
   --color-night-text: #e9eee8;
   --font-sans: "Figtree Variable", system-ui, sans-serif;
   --font-display: "Bricolage Grotesque Variable", "Figtree Variable", system-ui, sans-serif;
-  /* The sidebar needs room for the larger text, so tablets use the phone layout. */
-  --breakpoint-md: 68rem;
+  /* Upright tablets use the phone layout, because the sidebar would leave too little room. */
+  --breakpoint-md: 60rem;
   --radius-*: initial;
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -29,11 +29,13 @@
 }
 
 @layer base {
-  /* Everything is sized in rem, so this makes text, buttons and icons larger together. */
-  html { font-size: 106.25%; color-scheme: light; background: var(--color-sand); -webkit-text-size-adjust: 100%; }
-  @media (min-width: 48rem) { html { font-size: 112.5%; } }
-  @media (min-width: 120rem) { html { font-size: 118.75%; } }
-  body { color: var(--color-ink); font-size: 1rem; }
+  /* Everything is sized in rem, so this sets how compact the page is: 15 px on phones, 14 px on computers.
+     Only very large screens go up a little, where 14 px would be hard to read. */
+  html { font-size: 93.75%; color-scheme: light; background: var(--color-sand); -webkit-text-size-adjust: 100%; }
+  @media (min-width: 60rem) { html { font-size: 87.5%; } }
+  @media (min-width: 160rem) { html { font-size: 100%; } }
+  @media (min-width: 220rem) { html { font-size: 118.75%; } }
+  body { color: var(--color-ink); font-size: 1rem; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
   h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; }
   button, summary, label[for] { cursor: pointer; touch-action: manipulation; }
   button:disabled { cursor: not-allowed; }
@@ -65,3 +67,6 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* iPhones zoom into the page when a field has text below 16 px. */
+@media (pointer: coarse) { input, select, textarea { font-size: max(1rem, 16px) !important; } }
