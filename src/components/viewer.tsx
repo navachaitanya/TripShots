@@ -110,20 +110,20 @@ export function Viewer({ items, index, autoPlay, locked, onIndex, onClose, onSoc
           }}
         >
           <div className="flex items-center gap-1 px-2 pb-2 pt-[max(8px,env(safe-area-inset-top))]">
-            <Dialog.Close className={iconButton} aria-label="Close"><X size={22} /></Dialog.Close>
+            <Dialog.Close className={iconButton} aria-label="Close"><X size="1.375rem" /></Dialog.Close>
             <div className="min-w-0 flex-1 px-1">
-              <Dialog.Title className="truncate font-sans text-[15px] font-semibold">{item.uploader ?? "Added in Google Drive"}</Dialog.Title>
+              <Dialog.Title className="truncate font-sans text-[0.9375rem] font-semibold">{item.uploader ?? "Added in Google Drive"}</Dialog.Title>
               <p className="truncate text-sm text-[#a9b5ab]">{formatDay(item.uploadedAt)}, {formatTime(item.uploadedAt)}</p>
             </div>
             <button type="button" className={iconButton} onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause slideshow" : "Play slideshow"}>
-              {playing ? <Pause size={21} /> : <Play size={21} />}
+              {playing ? <Pause size="1.3125rem" /> : <Play size="1.3125rem" />}
             </button>
             <button type="button" className={`${iconButton} ${cast.device ? "bg-moss text-forest hover:bg-white" : ""}`} onClick={showOnTv} aria-label={cast.device ? `Stop casting to ${cast.device}` : "Show on TV"}>
-              {appleVideo ? <Airplay size={21} /> : <Cast size={21} />}
+              {appleVideo ? <Airplay size="1.3125rem" /> : <Cast size="1.3125rem" />}
             </button>
             {!locked(item) && <>
-            <button type="button" className={iconButton} onClick={() => { setPlaying(false); video.current?.pause(); onSend(item); }} aria-label={item.kind === "video" ? "Share this video" : "Share this photo"}><Share2 size={21} /></button>
-            <a className={iconButton} href={`${mediaUrl(item.id)}?download`} download={item.name} aria-label={`Download original, ${formatSize(item.size)}`}><Download size={21} /></a>
+            <button type="button" className={iconButton} onClick={() => { setPlaying(false); video.current?.pause(); onSend(item); }} aria-label={item.kind === "video" ? "Share this video" : "Share this photo"}><Share2 size="1.3125rem" /></button>
+            <a className={iconButton} href={`${mediaUrl(item.id)}?download`} download={item.name} aria-label={`Download original, ${formatSize(item.size)}`}><Download size="1.3125rem" /></a>
             </>}
           </div>
 
@@ -143,8 +143,8 @@ export function Viewer({ items, index, autoPlay, locked, onIndex, onClose, onSoc
             >
             <Media item={item} level={level} locked={locked(item)} videoRef={video} autoPlay={playing && !cast.device} onLoaded={() => setLoadedId(item.id)} onPlaying={setVideoPlaying} onEnded={() => playing && advance()} />
             </Zoom>
-            <button type="button" className={`${iconButton} absolute left-2 top-1/2 -mt-6 hidden bg-night/70 md:grid`} disabled={index === 0} onClick={() => go(-1)} aria-label="Previous"><ChevronLeft size={26} /></button>
-            <button type="button" className={`${iconButton} absolute right-2 top-1/2 -mt-6 hidden bg-night/70 md:grid`} disabled={!hasNext} onClick={() => go(1)} aria-label="Next"><ChevronRight size={26} /></button>
+            <button type="button" className={`${iconButton} absolute left-2 top-1/2 -mt-6 hidden bg-night/70 md:grid`} disabled={index === 0} onClick={() => go(-1)} aria-label="Previous"><ChevronLeft size="1.625rem" /></button>
+            <button type="button" className={`${iconButton} absolute right-2 top-1/2 -mt-6 hidden bg-night/70 md:grid`} disabled={!hasNext} onClick={() => go(1)} aria-label="Next"><ChevronRight size="1.625rem" /></button>
           </div>
 
           <div className="px-2 pt-2"><ReactionBar item={item} onSocial={onSocial} onPeople={() => { setPlaying(false); onPeople(item); }} /></div>
@@ -214,7 +214,7 @@ function Media({ item, level, locked, videoRef, autoPlay, onLoaded, onPlaying, o
           <p className="font-semibold">{copy?.state === "waiting" ? "Waiting to prepare this video" : `Preparing this video${copy?.percent ? `: ${copy.percent}%` : ""}`}</p>
           <p className="mt-1 text-[#a9b5ab]">This browser cannot play the original format, so TripShots is making a copy it can play. This happens only once.</p>
         </div>
-        {!locked && <a className="btn bg-moss text-forest hover:bg-white" href={`${mediaUrl(item.id)}?download`} download={item.name}><Download size={18} aria-hidden /> Download original</a>}
+        {!locked && <a className="btn bg-moss text-forest hover:bg-white" href={`${mediaUrl(item.id)}?download`} download={item.name}><Download size="1.125rem" aria-hidden /> Download original</a>}
       </div>
     );
   }
@@ -223,7 +223,7 @@ function Media({ item, level, locked, videoRef, autoPlay, onLoaded, onPlaying, o
     return (
       <div className="grid h-full place-content-center justify-items-center gap-4 px-6 text-center">
         <p className="max-w-sm">{!locked ? `This browser cannot show ${item.name}. The original is safe and can be downloaded.` : item.kind === "photo" ? `${item.name} cannot be shown yet. New photos can take a few minutes.` : `This browser cannot play ${item.name}.`}</p>
-        {!locked && <a className="btn bg-moss text-forest hover:bg-white" href={`${mediaUrl(item.id)}?download`} download={item.name}><Download size={18} aria-hidden /> Download original</a>}
+        {!locked && <a className="btn bg-moss text-forest hover:bg-white" href={`${mediaUrl(item.id)}?download`} download={item.name}><Download size="1.125rem" aria-hidden /> Download original</a>}
       </div>
     );
   }

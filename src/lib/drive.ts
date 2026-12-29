@@ -225,6 +225,34 @@ export function createTrip(name: string): Promise<Trip> {
   return result;
 }
 
+/** Gives a trip or a person's folder another name. Returns the old one. */
+export function renameFolder(id: string, name: string): Promise<string> {
+  const result = creating.then(async () => {
+    const place = findPlace(await listTrips(0), id);
+    if (!place) throw new DriveError(404, "folder_missing", "This folder no longer exists.");
+    const { trip, person } = place;
+    const old = (person ?? trip).name;
+    if (old === name) return old;
+    const beside = person ? trip.people : await listTrips();
+    if (beside.some((f) => f.id !== id && sameName(f.name, name))) throw new DriveError(400, "exists", person ? "There is already a folder with this name in the trip." : "There is already a trip with this name.");
+    const res = await call(`${API}/drive/v3/files/${id}?supportsAllDrives=true&fields=id,name`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json; charset=UTF-8" },
+      body: JSON.stringify({ name }),
+    });
+    if (!res.ok) throw await toDriveError(res);
+    // Shown at once, because Drive's lists can be a moment behind.
+    (person ?? trip).name = name;
+    const recent = justCreated.get(id);
+    if (recent) recent.folder.name = name;
+    (person ? trip.people : await listTrips()).sort(byName);
+    storedCache = null;
+    return old;
+  });
+  creating = result.catch(() => {});
+  return result;
+}
+
 // ---- Items ----
 
 const metaCache = new Map<string, { at: number; file: DriveFile }>();

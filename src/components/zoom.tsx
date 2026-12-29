@@ -179,12 +179,12 @@ export function Zoom({ video, playing, onTogglePlay, onLevel, onSwipe, children,
       <div role="group" aria-label="Zoom" className="absolute right-2 top-2 z-[1] flex items-center rounded-md bg-night/75">
         {zoomed && (
           <>
-            {video && <button type="button" className={button} onClick={onTogglePlay} aria-label={playing ? "Pause video" : "Play video"}>{playing ? <Pause size={19} /> : <Play size={19} />}</button>}
-            <button type="button" className={button} onClick={() => change(1 / STEP)} aria-label="Zoom out"><Minus size={19} /></button>
+            {video && <button type="button" className={button} onClick={onTogglePlay} aria-label={playing ? "Pause video" : "Play video"}>{playing ? <Pause size="1.1875rem" /> : <Play size="1.1875rem" />}</button>}
+            <button type="button" className={button} onClick={() => change(1 / STEP)} aria-label="Zoom out"><Minus size="1.1875rem" /></button>
             <button type="button" className="h-11 min-w-14 rounded-md px-1 text-sm font-semibold tabular-nums hover:bg-night-soft" onClick={() => change(0)} aria-label={`${Math.round(view.scale * 100)}%. Show the whole picture`}>{Math.round(view.scale * 100)}%</button>
           </>
         )}
-        <button type="button" className={button} disabled={view.scale >= MAX} onClick={() => change(STEP)} aria-label="Zoom in"><Plus size={19} /></button>
+        <button type="button" className={button} disabled={view.scale >= MAX} onClick={() => change(STEP)} aria-label="Zoom in"><Plus size="1.1875rem" /></button>
       </div>
     </div>
   );

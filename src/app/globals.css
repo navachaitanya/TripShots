@@ -20,6 +20,8 @@
   --color-night-text: #e9eee8;
   --font-sans: "Figtree Variable", system-ui, sans-serif;
   --font-display: "Bricolage Grotesque Variable", "Figtree Variable", system-ui, sans-serif;
+  /* The sidebar needs room for the larger text, so tablets use the phone layout. */
+  --breakpoint-md: 68rem;
   --radius-*: initial;
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -27,8 +29,11 @@
 }
 
 @layer base {
-  html { color-scheme: light; background: var(--color-sand); -webkit-text-size-adjust: 100%; }
-  body { color: var(--color-ink); font-size: 16px; }
+  /* Everything is sized in rem, so this makes text, buttons and icons larger together. */
+  html { font-size: 106.25%; color-scheme: light; background: var(--color-sand); -webkit-text-size-adjust: 100%; }
+  @media (min-width: 48rem) { html { font-size: 112.5%; } }
+  @media (min-width: 120rem) { html { font-size: 118.75%; } }
+  body { color: var(--color-ink); font-size: 1rem; }
   h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; }
   button, summary, label[for] { cursor: pointer; touch-action: manipulation; }
   button:disabled { cursor: not-allowed; }
@@ -36,14 +41,14 @@
 }
 
 @utility btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  min-height: 44px; padding: 0 18px; border-radius: var(--radius-md);
-  font-weight: 600; font-size: 15px; white-space: nowrap; transition: background-color 0.15s;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  min-height: 2.75rem; padding: 0 1.125rem; border-radius: var(--radius-md);
+  font-weight: 600; font-size: 0.9375rem; white-space: nowrap; transition: background-color 0.15s;
 }
 
 /* The dashed route joins the trips in the sidebar like stops on a map. */
 .route > li:not(:last-child)::before {
-  content: ""; position: absolute; left: 21px; top: 22px; bottom: -26px;
+  content: ""; position: absolute; left: calc(1.375rem - 1px); top: 1.375rem; bottom: -1.625rem;
   border-left: 2px dashed #b9b8a1;
 }
 

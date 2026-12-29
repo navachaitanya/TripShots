@@ -31,7 +31,7 @@ export function DuplicateDialog({ uploads }: { uploads: Upload[] }) {
                 {CHOICES.map(({ id, label, text }) => (
                   <button key={id} type="button" onClick={() => answerDuplicate(u.key, id, all)} className="rounded-md border border-line bg-surface px-4 py-3 text-left hover:border-forest hover:bg-moss">
                     <span className="block font-semibold">{label}</span>
-                    <span className="block text-[15px] text-muted">{text}</span>
+                    <span className="block text-[0.9375rem] text-muted">{text}</span>
                   </button>
                 ))}
               </div>

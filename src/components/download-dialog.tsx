@@ -16,7 +16,7 @@ export function DownloadDialog({ request, onClose }: { request: DownloadRequest 
         <Dialog.Content className="fixed inset-x-4 top-[12dvh] z-50 mx-auto max-h-[80dvh] max-w-md overflow-y-auto rounded-lg bg-sand px-5 pb-6 pt-4 outline-none sm:px-7">
           <div className="flex items-start justify-between gap-3">
             <Dialog.Title className="min-w-0 break-words pt-2 text-xl font-bold tracking-tight">{request?.title}</Dialog.Title>
-            <Dialog.Close className="-mr-2 grid size-11 shrink-0 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size={20} /></Dialog.Close>
+            <Dialog.Close className="-mr-2 grid size-11 shrink-0 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size="1.25rem" /></Dialog.Close>
           </div>
           {request && <Parts request={request} />}
         </Dialog.Content>
@@ -67,7 +67,7 @@ function Parts({ request }: { request: DownloadRequest }) {
           return (
             <li key={i}>
               <a href={`${BASE}/api/downloads/${plan.id}?part=${i + 1}`} download onClick={() => setStarted((old) => [...old, i])} className={`btn w-full ${done ? "border border-line bg-surface hover:bg-moss" : "bg-forest text-white hover:bg-forest-deep"}`}>
-                {done ? <Check size={18} aria-hidden /> : <Download size={18} aria-hidden />}
+                {done ? <Check size="1.125rem" aria-hidden /> : <Download size="1.125rem" aria-hidden />}
                 {several ? `Part ${i + 1}` : "Download ZIP"} ({formatSize(part.bytes)}){done && ", started"}
               </a>
             </li>

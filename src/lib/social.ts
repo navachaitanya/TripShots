@@ -6,7 +6,7 @@ import { sql } from "./db";
 import { DriveError } from "./drive";
 import { seal, unseal } from "./seal";
 import { deviceName } from "./sessions";
-import { REACTIONS, type Item, type LiveEvent, type Reaction, type SharedLink, type Social, type SocialPeople, type VisitorsView } from "./types";
+import { REACTIONS, type Item, type LiveEvent, type Reaction, type SharedLink, type Social, type SocialPeople, type VisitorActivity, VisitorsView } from "./types";
 
 /** What an open page reported last. Only in memory, because it is old after a minute. */
 type Presence = {
@@ -206,6 +206,27 @@ export async function recentEvents(): Promise<LiveEvent[]> {
 }
 
 export const databaseSize = () => sql<{ size: number }>("SELECT pg_database_size(current_database())::float8 AS size").then(([row]) => row.size, () => null);
+
+const ACTIVITY = 300;
+
+/** `visitor` is the start of a browser's id, as the admin page knows it. */
+export async function activityOf(of: { visitor: string } | { link: string }): Promise<VisitorActivity> {
+  const found = "visitor" in of
+    ? await sql<{ id: string }>("SELECT id FROM visitors WHERE left(id, 8) = $1", [of.visitor])
+    : await sql<{ id: string }>("SELECT visitor_id AS id FROM link_opens WHERE link_id = $1", [of.link]);
+  const values = [found.map((v) => v.id), ACTIVITY];
+  type Row = { id: string; name: string | null; at: Date | null };
+  const [viewed, reacted, uploaded, downloaded, visits] = await Promise.all([
+    sql<Row>("SELECT v.item_id AS id, max(i.name) AS name, max(v.at) AS at FROM views v LEFT JOIN items i ON i.id = v.item_id WHERE v.visitor_id = ANY($1) GROUP BY v.item_id ORDER BY 3 DESC NULLS LAST, 1 LIMIT $2", values),
+    sql<Row & { reaction: Reaction }>("SELECT * FROM (SELECT DISTINCT ON (r.item_id) r.item_id AS id, i.name, r.at, r.kind AS reaction FROM reactions r LEFT JOIN items i ON i.id = r.item_id WHERE r.visitor_id = ANY($1) ORDER BY r.item_id, r.at DESC NULLS LAST) x ORDER BY at DESC NULLS LAST, id LIMIT $2", values),
+    sql<{ id: string; name: string; folder: string; size: number; at: Date }>("SELECT item_id AS id, name, folder, size::float8 AS size, at FROM uploads WHERE visitor_id = ANY($1) ORDER BY at DESC LIMIT $2", values),
+    sql<{ name: string; files: number; size: number; at: Date }>("SELECT name, files, size::float8 AS size, at FROM downloads WHERE visitor_id = ANY($1) ORDER BY at DESC LIMIT $2", values),
+    sql<{ at: Date }>("SELECT DISTINCT at FROM visits WHERE visitor_id = ANY($1) ORDER BY at DESC LIMIT $2", values),
+  ]);
+  const text = <T extends { at: Date | null }>(row: T) => ({ ...row, at: row.at?.toISOString() ?? null });
+  const dated = <T extends { at: Date }>(row: T) => ({ ...row, at: row.at.toISOString() });
+  return { limit: ACTIVITY, viewed: viewed.map(text), reacted: reacted.map(text), uploaded: uploaded.map(dated), downloaded: downloaded.map(dated), visits: visits.map((v) => v.at.toISOString()) };
+}
 
 type VisitorRow = { id: string; name: string | null; device: string; first_seen: Date; last_seen: Date; viewed: number; reacted: number; uploaded: number; downloaded: number; links: string[] };
 type LinkRow = Omit<SharedLink, "at" | "lastSeenAt"> & { at: Date; last_seen: Date | null };

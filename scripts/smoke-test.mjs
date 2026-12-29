@@ -301,6 +301,25 @@ const visitors = (await owner("admin/visitors")).body;
   check("the new trip is listed for everyone", (await request("folders")).body.trips.some((t) => t.id === trip.id));
   check("a person can add a folder to the new trip", (await createFolder(person, trip.id)).status === 200);
   check("a trip needs a name", (await make(" / ")).status === 400);
+  const rename = (who, id, name) => who("admin/trips", { method: "PATCH", body: { id, name } });
+  const folder = (await createFolder(`Old ${run}`, trip.id)).body.folder;
+  await owner("admin/members", { method: "PUT", body: { email: "y@example.test", role: "viewer", folder: `Old ${run}` } });
+  check("a trip can be renamed", (await rename(owner, trip.id, `Leh ${run}`)).status === 200 && (await request("folders")).body.trips.some((t) => t.id === trip.id && t.name === `Leh ${run}`));
+  check("a trip cannot take the name of another", (await rename(owner, trip.id, "munnar")).body.code === "exists");
+  check("a folder can be renamed, and the linked account follows", (await rename(owner, folder.id, `New ${run}`)).body.trips.find((t) => t.id === trip.id).people.some((p) => p.name === `New ${run}`) && (await owner("admin")).body.members.find((m) => m.email === "y@example.test").folder === `New ${run}`);
+  check("a folder cannot take the name of another", (await rename(owner, folder.id, person)).body.code === "exists");
+  check("only trips and their folders can be renamed", (await rename(owner, "other-folder", "x")).status === 404 && (await rename(visitor("10.0.0.66"), trip.id, "x")).status === 403);
+  await owner("admin/members", { method: "DELETE", body: { email: "y@example.test" } });
+
+  const amounts = ["photos", "videos", "photoBytes", "videoBytes"];
+  const add = (rows, key) => rows.reduce((n, r) => n + r[key], 0);
+  check("the trips add up to the total", amounts.every((k) => add(stats.byTrip, k) === stats.total[k]));
+  check("the folders add up to each person", stats.people.every((p) => amounts.every((k) => add(p.places, k) === p[k])));
+  for (const v of visitors.visitors.slice(0, 5)) {
+    const did = (await owner(`admin/activity?visitor=${v.key}`)).body;
+    check(`the details match the numbers of ${v.name ?? "a visitor"}`, did.viewed.length === v.viewed && did.reacted.length === v.reacted && did.uploaded.length === v.uploaded && add(did.downloaded, "files") === v.downloaded, [v, did]);
+  }
+  check("only admins see details", (await visitor("10.0.0.67")(`admin/activity?visitor=${visitors.visitors[0].key}`)).status === 403 && (await owner("admin/activity")).status === 400);
   check("visitors cannot create trips", (await visitor("10.0.0.65")("admin/trips", { method: "POST", body: { name: "No" } })).status === 403);
 }
 const busy = visitors.visitors.find((v) => v.name === person);

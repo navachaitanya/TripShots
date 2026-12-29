@@ -20,7 +20,7 @@ export function SendDialog({ items, onClose }: { items: Item[] | null; onClose: 
         <Dialog.Content className="fixed inset-x-4 top-[10dvh] z-[61] mx-auto max-h-[82dvh] max-w-md overflow-y-auto rounded-lg bg-sand px-5 pb-6 pt-4 text-ink outline-none sm:px-7">
           <div className="flex items-center justify-between gap-3">
             <Dialog.Title className="text-xl font-bold tracking-tight">Share {items?.length === 1 ? (items[0].kind === "video" ? "this video" : "this photo") : files(items?.length ?? 0)}</Dialog.Title>
-            <Dialog.Close className="-mr-2 grid size-11 shrink-0 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size={20} /></Dialog.Close>
+            <Dialog.Close className="-mr-2 grid size-11 shrink-0 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size="1.25rem" /></Dialog.Close>
           </div>
           {items && <Send items={items} onClose={onClose} />}
         </Dialog.Content>
@@ -118,7 +118,7 @@ function Send({ items, onClose }: { items: Item[]; onClose: () => void }) {
             {choices.map(({ id, label, text }) => (
               <button key={id} type="button" onClick={() => choose(id)} className="rounded-md border border-line bg-surface px-4 py-3 text-left hover:border-forest hover:bg-moss">
                 <span className="block font-semibold">{label}</span>
-                <span className="block text-[15px] text-muted">{text}</span>
+                <span className="block text-[0.9375rem] text-muted">{text}</span>
               </button>
             ))}
           </div>
@@ -144,8 +144,8 @@ function Send({ items, onClose }: { items: Item[]; onClose: () => void }) {
             {files(step.files.length)} ready, {formatSize(step.files.reduce((sum, f) => sum + f.size, 0))}.{step.next < items.length && ` Apps accept a limited number at a time, so the other ${items.length - step.next} follow after this.`}
           </Dialog.Description>
           <div className="mt-5 flex flex-wrap gap-2">
-            {menu && <button type="button" onClick={() => share(step.files, step.next)} className="btn flex-1 bg-forest text-white hover:bg-forest-deep"><Share2 size={18} aria-hidden /> Share</button>}
-            <button type="button" onClick={() => saveFiles(step.files).then(() => goOn(step.next))} className={`btn flex-1 ${menu ? "border border-line bg-surface hover:bg-moss" : "bg-forest text-white hover:bg-forest-deep"}`}><Download size={18} aria-hidden /> Save</button>
+            {menu && <button type="button" onClick={() => share(step.files, step.next)} className="btn flex-1 bg-forest text-white hover:bg-forest-deep"><Share2 size="1.125rem" aria-hidden /> Share</button>}
+            <button type="button" onClick={() => saveFiles(step.files).then(() => goOn(step.next))} className={`btn flex-1 ${menu ? "border border-line bg-surface hover:bg-moss" : "bg-forest text-white hover:bg-forest-deep"}`}><Download size="1.125rem" aria-hidden /> Save</button>
           </div>
           <div className="mt-2">{back}</div>
         </>
@@ -159,7 +159,7 @@ function Send({ items, onClose }: { items: Item[]; onClose: () => void }) {
           {problems.map(({ item, text }) => (
             <li key={item.id} className="flex items-center gap-2 px-4 py-2.5">
               <div className="min-w-0 flex-1"><p className="truncate font-medium">{item.name}</p><p className="text-sm text-clay">{text}</p></div>
-              <a href={`${mediaUrl(item.id)}?download`} download={item.name} className="grid size-11 shrink-0 place-items-center rounded-md text-forest hover:bg-moss" aria-label={`Save the original of ${item.name}`}><Download size={19} /></a>
+              <a href={`${mediaUrl(item.id)}?download`} download={item.name} className="grid size-11 shrink-0 place-items-center rounded-md text-forest hover:bg-moss" aria-label={`Save the original of ${item.name}`}><Download size="1.1875rem" /></a>
             </li>
           ))}
         </ul>

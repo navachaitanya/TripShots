@@ -143,7 +143,7 @@ export function TripShots() {
         <Logo />
         <h1 className="mt-4 text-3xl font-bold tracking-tight">{setup ? "Google Drive is not connected yet" : "Trips could not be loaded"}</h1>
         <p className="max-w-md text-muted">{setup ? "The site owner needs to finish the setup steps in deploy/SETUP.md." : error.message}</p>
-        <button type="button" onClick={load} className="btn bg-forest text-white hover:bg-forest-deep"><RefreshCw size={18} aria-hidden /> Try again</button>
+        <button type="button" onClick={load} className="btn bg-forest text-white hover:bg-forest-deep"><RefreshCw size="1.125rem" aria-hidden /> Try again</button>
       </main>
     );
   }
@@ -178,10 +178,10 @@ export function TripShots() {
     await api("session", { method: "DELETE" }).catch(() => {});
     load();
   }
-  const accountButton = "inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-[15px] font-semibold text-forest hover:bg-moss";
+  const accountButton = "inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-md px-1 sm:px-2.5 text-[0.9375rem] font-semibold text-forest hover:bg-moss";
   const account = session.signedIn
-    ? <button type="button" onClick={signOut} className={accountButton}><LogOut size={17} aria-hidden /> Sign out</button>
-    : <Link href="/admin" className={accountButton}><LogIn size={17} aria-hidden /> Sign in</Link>;
+    ? <button type="button" onClick={signOut} className={accountButton}><LogOut size="1.0625rem" aria-hidden /> Sign out</button>
+    : <Link href="/admin" className={accountButton}><LogIn size="1.0625rem" aria-hidden /> Sign in</Link>;
   const adminLink = session.role === "admin" && <Link href="/admin" className={accountButton}>Admin</Link>;
   // Phones have the account in the bar at the top instead.
   const desktopAccount = <div className="hidden items-center md:flex">{adminLink}{account}</div>;
@@ -194,7 +194,7 @@ export function TripShots() {
   const busy = uploads.some((u) => u.status !== "failed" && !isFinished(u));
 
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[296px_1fr]">
+    <div className="min-h-dvh md:grid md:grid-cols-[18.5rem_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-dvh flex-col gap-8 overflow-y-auto border-r border-line px-4 py-6 md:flex">
         <div className="px-2"><Logo /></div>
         {tripList}
@@ -206,13 +206,13 @@ export function TripShots() {
         <div className="flex items-center gap-1">
         {account}
         <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
-          <Dialog.Trigger className="btn border border-line bg-surface px-3.5"><Menu size={18} aria-hidden /> Trips</Dialog.Trigger>
+          <Dialog.Trigger className="btn border border-line bg-surface px-3.5"><Menu size="1.125rem" aria-hidden /> Trips</Dialog.Trigger>
           <Dialog.Portal>
             <Dialog.Overlay className="fixed inset-0 z-40 bg-night/50" />
             <Dialog.Content aria-describedby={undefined} className="fixed inset-y-0 left-0 z-50 flex w-[min(320px,86vw)] flex-col gap-6 overflow-y-auto bg-sand px-4 pb-6 pt-[max(12px,env(safe-area-inset-top))] outline-none">
               <div className="flex items-center justify-between pl-2">
                 <Dialog.Title className="text-xl font-bold tracking-tight">Trips and folders</Dialog.Title>
-                <Dialog.Close className="grid size-11 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size={20} /></Dialog.Close>
+                <Dialog.Close className="grid size-11 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size="1.25rem" /></Dialog.Close>
               </div>
               {tripList}
               {signedInAs}
@@ -255,7 +255,7 @@ export function TripShots() {
           <div className="max-w-md pt-10">
             <h1 className="text-3xl font-bold tracking-tight">No trips yet</h1>
             <p className="mt-2 text-muted">{session.role === "admin" ? "Create the first one on the admin page, under Trips." : session.limited ? "You are signed in, but no folder is shared with you yet. Ask the owner, then check again." : "Trips appear here when the owner adds them."}</p>
-            <button type="button" onClick={load} className="btn mt-5 bg-forest text-white hover:bg-forest-deep"><RefreshCw size={18} aria-hidden /> Check again</button>
+            <button type="button" onClick={load} className="btn mt-5 bg-forest text-white hover:bg-forest-deep"><RefreshCw size="1.125rem" aria-hidden /> Check again</button>
           </div>
           </>
         )}
@@ -279,7 +279,7 @@ export function TripShots() {
 
       {trip && view === "gallery" && (busy || progress.failed > 0) && (
         <button type="button" onClick={() => show(trip.id, null, "upload")} className="fixed inset-x-4 bottom-[max(16px,env(safe-area-inset-bottom))] z-30 rounded-md border border-line bg-surface px-4 py-3 text-left shadow-[0_8px_28px_rgb(28_42_34/0.18)] md:left-auto md:right-8 md:w-80">
-          <span className="mb-2 flex justify-between text-[15px] font-semibold"><span>{busy ? `Uploading ${progress.finished} of ${progress.count}` : `${progress.failed} not uploaded. Open to fix`}</span><span className="tabular-nums">{progress.percent}%</span></span>
+          <span className="mb-2 flex justify-between text-[0.9375rem] font-semibold"><span>{busy ? `Uploading ${progress.finished} of ${progress.count}` : `${progress.failed} not uploaded. Open to fix`}</span><span className="tabular-nums">{progress.percent}%</span></span>
           <ProgressBar percent={progress.percent} label="All uploads" />
           {busy && estimate && <span className="mt-1.5 block text-sm tabular-nums text-muted">{timeLeft(estimate)}</span>}
         </button>
@@ -299,8 +299,8 @@ function Tally({ count, muted = true }: { count: Count | null; muted?: boolean }
   const { photos, videos } = count;
   return (
     <span className={`flex shrink-0 items-center gap-2.5 text-sm font-normal tabular-nums ${muted ? "text-muted" : ""}`}>
-      <span className="flex items-center gap-1"><ImageIcon size={14} aria-hidden />{photos.toLocaleString()}<span className="sr-only"> {photos === 1 ? "photo" : "photos"}</span></span>
-      <span className="flex items-center gap-1"><Film size={14} aria-hidden />{videos.toLocaleString()}<span className="sr-only"> {videos === 1 ? "video" : "videos"}</span></span>
+      <span className="flex items-center gap-1"><ImageIcon size="0.875rem" aria-hidden />{photos.toLocaleString()}<span className="sr-only"> {photos === 1 ? "photo" : "photos"}</span></span>
+      <span className="flex items-center gap-1"><Film size="0.875rem" aria-hidden />{videos.toLocaleString()}<span className="sr-only"> {videos === 1 ? "video" : "videos"}</span></span>
     </span>
   );
 }
@@ -327,7 +327,7 @@ function TripList({ trips, counts, trip, current, onPick, onAll, onCreate }: Tri
               </button>
               {hasMore && (
                 <button type="button" aria-expanded={open} aria-label={`Folders in ${t.name}`} onClick={() => setToggled({ ...toggled, [t.id]: !open })} className="grid size-11 shrink-0 place-items-center rounded-md text-muted hover:bg-[#ebe4d4]">
-                  <ChevronDown size={18} className={`transition-transform motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} aria-hidden />
+                  <ChevronDown size="1.125rem" className={`transition-transform motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} aria-hidden />
                 </button>
               )}
               </div>
@@ -335,24 +335,24 @@ function TripList({ trips, counts, trip, current, onPick, onAll, onCreate }: Tri
                 <ul className="mb-2 mt-1 grid gap-0.5 pl-9">
                   {t.people.length > 0 && (
                     <li>
-                      <button type="button" aria-current={active && current === "all" ? "page" : undefined} onClick={() => onAll(t.id)} className={`flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[15px] ${active && current === "all" ? "bg-moss font-semibold text-forest-deep" : "hover:bg-[#ebe4d4]"}`}>
-                        <Images size={17} className="shrink-0 text-muted" aria-hidden />
+                      <button type="button" aria-current={active && current === "all" ? "page" : undefined} onClick={() => onAll(t.id)} className={`flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[0.9375rem] ${active && current === "all" ? "bg-moss font-semibold text-forest-deep" : "hover:bg-[#ebe4d4]"}`}>
+                        <Images size="1.0625rem" className="shrink-0 text-muted" aria-hidden />
                         <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2">All photos and videos <Tally count={counts && inTrip(t, counts)} /></span>
                       </button>
                     </li>
                   )}
                   {t.people.map((p) => (
                     <li key={p.id}>
-                      <button type="button" aria-current={p.id === current ? "page" : undefined} onClick={() => onPick(t.id, p.id)} className={`flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[15px] ${p.id === current ? "bg-moss font-semibold text-forest-deep" : "hover:bg-[#ebe4d4]"}`}>
-                        <FolderIcon size={17} className="shrink-0 text-muted" aria-hidden />
+                      <button type="button" aria-current={p.id === current ? "page" : undefined} onClick={() => onPick(t.id, p.id)} className={`flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[0.9375rem] ${p.id === current ? "bg-moss font-semibold text-forest-deep" : "hover:bg-[#ebe4d4]"}`}>
+                        <FolderIcon size="1.0625rem" className="shrink-0 text-muted" aria-hidden />
                         <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2"><span className="min-w-0 break-words">{p.name}</span> <Tally count={counts && (counts[p.id] ?? NONE)} /></span>
                       </button>
                     </li>
                   ))}
                   {onCreate && (
                     <li>
-                      <button type="button" onClick={() => onCreate(t.id)} className="flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[15px] font-semibold text-forest hover:bg-[#ebe4d4]">
-                        <FolderPlus size={17} className="shrink-0" aria-hidden />
+                      <button type="button" onClick={() => onCreate(t.id)} className="flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[0.9375rem] font-semibold text-forest hover:bg-[#ebe4d4]">
+                        <FolderPlus size="1.0625rem" className="shrink-0" aria-hidden />
                         Create my folder
                       </button>
                     </li>
@@ -516,7 +516,7 @@ function TripGallery({ trip, person, admin, onUpload, onRefresh }: { trip: Trip;
       <div className="max-w-md py-8">
         <h2 className="text-xl font-bold tracking-tight">No photos here yet</h2>
         <p className="mt-1 text-muted">{person ? `${person.name} has not added any photos or videos yet.` : `${onUpload ? "Be the first to add photos and videos from" : "Nothing has been added to"} ${trip.name}.`}</p>
-        {onUpload && <button type="button" onClick={onUpload} className="btn mt-5 bg-forest text-white hover:bg-forest-deep"><UploadIcon size={18} aria-hidden /> Upload photos and videos</button>}
+        {onUpload && <button type="button" onClick={onUpload} className="btn mt-5 bg-forest text-white hover:bg-forest-deep"><UploadIcon size="1.125rem" aria-hidden /> Upload photos and videos</button>}
       </div>
     );
   }
@@ -532,32 +532,37 @@ function TripGallery({ trip, person, admin, onUpload, onRefresh }: { trip: Trip;
           </p>
           <button type="button" onClick={() => setSelected(null)} className="btn px-2.5 hover:bg-moss">Cancel</button>
           <button type="button" onClick={selectAll} className="btn px-2.5 text-forest hover:bg-moss">All</button>
-          <button type="button" disabled={!picked.length || picked.length > MAX_SEND} title={picked.length > MAX_SEND ? `Share at most ${MAX_SEND} files at once` : undefined} onClick={() => setSending(picked)} className="btn border border-line bg-surface px-3 hover:bg-moss disabled:opacity-45" aria-label="Share the selected files"><Share2 size={18} aria-hidden /><span className="hidden sm:inline">Share</span></button>
+          <button type="button" disabled={!picked.length || picked.length > MAX_SEND} title={picked.length > MAX_SEND ? `Share at most ${MAX_SEND} files at once` : undefined} onClick={() => setSending(picked)} className="btn border border-line bg-surface px-3 hover:bg-moss disabled:opacity-45" aria-label="Share the selected files"><Share2 size="1.125rem" aria-hidden /><span className="hidden sm:inline">Share</span></button>
           {picked.length === 1
-            ? <a href={`${mediaUrl(picked[0].id)}?download`} download={picked[0].name} className="btn bg-forest px-3 text-white hover:bg-forest-deep" aria-label="Download the selected file"><Download size={18} aria-hidden /><span className="hidden sm:inline">Download</span></a>
-            : <button type="button" disabled={!picked.length} onClick={() => setDownload({ folderId: folder.id, title: `Download ${picked.length} files`, ids: picked.map((i) => i.id) })} className="btn bg-forest px-3 text-white hover:bg-forest-deep disabled:opacity-45" aria-label="Download the selected files"><Download size={18} aria-hidden /><span className="hidden sm:inline">Download</span></button>}
+            ? <a href={`${mediaUrl(picked[0].id)}?download`} download={picked[0].name} className="btn bg-forest px-3 text-white hover:bg-forest-deep" aria-label="Download the selected file"><Download size="1.125rem" aria-hidden /><span className="hidden sm:inline">Download</span></a>
+            : <button type="button" disabled={!picked.length} onClick={() => setDownload({ folderId: folder.id, title: `Download ${picked.length} files`, ids: picked.map((i) => i.id) })} className="btn bg-forest px-3 text-white hover:bg-forest-deep disabled:opacity-45" aria-label="Download the selected files"><Download size="1.125rem" aria-hidden /><span className="hidden sm:inline">Download</span></button>}
         </div>
       ) : (
-      <div className="mb-7 flex flex-wrap gap-2 max-md:[&>button]:px-3 md:gap-3">
-        {onUpload && <button type="button" onClick={onUpload} className="btn bg-forest text-white hover:bg-forest-deep"><UploadIcon size={18} aria-hidden /> Upload yours</button>}
-        <button type="button" onClick={() => setOpen({ id: items[0].id, play: true })} className="btn border border-line bg-surface hover:bg-moss"><Play size={18} aria-hidden /> Play slideshow</button>
+      <div className="mb-7 grid grid-cols-[minmax(0,1fr)] gap-3 2xl:flex 2xl:items-center 2xl:justify-between">
+        {/* On phones: one row of equal buttons with the icon above the name. */}
+        <div className="grid auto-cols-[minmax(0,1fr)] grid-flow-col gap-2 md:flex md:gap-3 max-md:[&>button]:min-h-16 max-md:[&>button]:flex-col max-md:[&>button]:gap-1 max-md:[&>button]:px-1 max-md:[&>button]:text-[0.8125rem] sm:max-md:[&>button]:text-[0.9375rem]">
+        {onUpload && <button type="button" onClick={onUpload} className="btn bg-forest text-white hover:bg-forest-deep"><UploadIcon size="1.125rem" aria-hidden /> <span>Upload<span className="max-md:hidden"> yours</span></span></button>}
+        <button type="button" onClick={() => setOpen({ id: items[0].id, play: true })} className="btn border border-line bg-surface hover:bg-moss"><Play size="1.125rem" aria-hidden /> <span><span className="max-md:hidden">Play s</span><span className="md:hidden">S</span>lideshow</span></button>
         {(admin || !closed) && <>
-        <button type="button" onClick={() => setDownload({ folderId: folder.id, title: `Download ${person ? `${person.name}'s folder` : "all folders"}` })} className="btn border border-line bg-surface hover:bg-moss"><Download size={18} aria-hidden /> {person ? "Download folder" : "Download all"}</button>
-        <button type="button" onClick={() => setSelected(new Set())} className="btn border border-line bg-surface hover:bg-moss"><CheckSquare size={18} aria-hidden /> Select</button>
+        <button type="button" onClick={() => setDownload({ folderId: folder.id, title: `Download ${person ? `${person.name}'s folder` : "all folders"}` })} className="btn border border-line bg-surface hover:bg-moss"><Download size="1.125rem" aria-hidden /> <span>Download<span className="max-md:hidden">{person ? " folder" : " all"}</span></span></button>
+        <button type="button" onClick={() => setSelected(new Set())} className="btn border border-line bg-surface hover:bg-moss"><CheckSquare size="1.125rem" aria-hidden /> Select</button>
         </>}
-        <button type="button" onClick={() => { load(null); onRefresh(); }} disabled={loadingMore} className="btn px-3 hover:bg-moss" aria-label="Refresh gallery"><RefreshCw size={18} aria-hidden /></button>
-        <div role="group" aria-label="Order" className="flex rounded-md border border-line bg-surface md:ml-auto">
-          <select aria-label="Sort by" value={sort.by} onChange={(e) => { const by = e.target.value as SortKey; changeSort({ by, dir: SORTS[by].first }); }} className="h-11 rounded-l-md bg-transparent pl-3 pr-1 text-[15px] font-semibold">
+        </div>
+        <div className="flex items-center gap-2 md:gap-3">
+        <div role="group" aria-label="Order" className="flex min-w-0 rounded-md border border-line bg-surface max-md:flex-1">
+          <select aria-label="Sort by" value={sort.by} onChange={(e) => { const by = e.target.value as SortKey; changeSort({ by, dir: SORTS[by].first }); }} className="h-11 min-w-0 flex-1 rounded-l-md bg-transparent pl-3 pr-1 text-[0.9375rem] font-semibold">
             {(Object.keys(SORTS) as SortKey[]).map((key) => <option key={key} value={key}>{SORTS[key].label}</option>)}
           </select>
-          <button type="button" onClick={() => changeSort({ ...sort, dir: sort.dir === "asc" ? "desc" : "asc" })} className="flex h-11 items-center gap-1.5 rounded-r-md border-l border-line px-3 text-[15px] text-muted hover:bg-moss" aria-label={`${SORTS[sort.by][sort.dir === "asc" ? "up" : "down"]}. Turn the order around`}>
-            {sort.dir === "asc" ? <ArrowUp size={17} aria-hidden /> : <ArrowDown size={17} aria-hidden />} {SORTS[sort.by][sort.dir === "asc" ? "up" : "down"]}
+          <button type="button" onClick={() => changeSort({ ...sort, dir: sort.dir === "asc" ? "desc" : "asc" })} className="flex h-11 shrink-0 items-center gap-1.5 rounded-r-md border-l border-line px-3 text-[0.9375rem] text-muted hover:bg-moss" aria-label={`${SORTS[sort.by][sort.dir === "asc" ? "up" : "down"]}. Turn the order around`}>
+            {sort.dir === "asc" ? <ArrowUp size="1.0625rem" aria-hidden /> : <ArrowDown size="1.0625rem" aria-hidden />} <span className="max-md:hidden">{SORTS[sort.by][sort.dir === "asc" ? "up" : "down"]}</span>
           </button>
         </div>
-        <div role="group" aria-label="Layout" className="flex rounded-md border border-line bg-surface p-0.5">
+        <div role="group" aria-label="Layout" className="flex shrink-0 rounded-md border border-line bg-surface p-0.5">
           {([["thumbnails", "Thumbnails", LayoutGrid], ["list", "List", List]] as const).map(([value, label, Icon]) => (
-            <button key={value} type="button" aria-pressed={layout === value} onClick={() => changeLayout(value)} className={`flex h-10 items-center gap-2 rounded-sm px-3 text-[15px] font-semibold ${layout === value ? "bg-moss text-forest-deep" : "text-muted hover:text-ink"}`}><Icon size={18} aria-hidden /> {label}</button>
+            <button key={value} type="button" aria-label={label} aria-pressed={layout === value} onClick={() => changeLayout(value)} className={`flex h-10 items-center gap-2 rounded-sm px-3 text-[0.9375rem] font-semibold ${layout === value ? "bg-moss text-forest-deep" : "text-muted hover:text-ink"}`}><Icon size="1.125rem" aria-hidden /> <span className="max-md:hidden">{label}</span></button>
           ))}
+        </div>
+        <button type="button" onClick={() => { load(null); onRefresh(); }} disabled={loadingMore} className="btn shrink-0 border border-line bg-surface px-3 hover:bg-moss" aria-label="Refresh gallery"><RefreshCw size="1.125rem" aria-hidden /></button>
         </div>
       </div>
       )}

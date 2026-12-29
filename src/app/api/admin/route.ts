@@ -12,7 +12,7 @@ const view = (s: Settings): AdminView => ({
   uploads: s.uploads,
   passcode: { enabled: s.passcode.enabled, isSet: Boolean(s.passcode.hash), role: s.passcode.role },
   captcha: { enabled: s.captcha.enabled, ready: ready.captcha(), siteKey: process.env.TURNSTILE_SITE_KEY || null },
-  google: { enabled: s.google.enabled, ready: ready.google(), newAccounts: s.google.newAccounts, redirectUri: process.env.SITE_URL ? redirectUri() : null },
+  google: { enabled: s.google.enabled, ready: ready.google(), keys: Boolean(process.env.GOOGLE_WEB_CLIENT_ID && process.env.GOOGLE_WEB_CLIENT_SECRET), newAccounts: s.google.newAccounts, redirectUri: process.env.SITE_URL ? redirectUri() : null },
   members: s.members,
   people: peopleView(s),
 });

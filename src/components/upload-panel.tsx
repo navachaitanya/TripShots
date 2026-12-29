@@ -55,7 +55,7 @@ export function UploadPanel({ trip, mine, uploads, estimate, onCreate, onOpenFol
         {mine ? (
           <>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <p className="flex min-w-0 items-center gap-2.5 text-lg"><FolderHeart size={22} className="shrink-0 text-forest" aria-hidden /><span className="min-w-0 break-words">Uploading to: <strong>{mine.name}</strong></span></p>
+              <p className="flex min-w-0 items-center gap-2.5 text-lg"><FolderHeart size="1.375rem" className="shrink-0 text-forest" aria-hidden /><span className="min-w-0 break-words">Uploading to: <strong>{mine.name}</strong></span></p>
               <button type="button" onClick={onOpenFolders} className="btn px-3 text-forest hover:bg-moss md:hidden">Change</button>
             </div>
             <p className="mt-1 hidden text-muted md:block">Not your folder? Choose another one on the left.</p>
@@ -69,8 +69,8 @@ export function UploadPanel({ trip, mine, uploads, estimate, onCreate, onOpenFol
               {missing ? "You need a folder before you can add photos." : "Then start uploading. Everything you add goes into that folder."}
             </p>
             <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-              <button type="button" onClick={onCreate} className="btn bg-forest text-white hover:bg-forest-deep"><FolderPlus size={19} aria-hidden /> Create my folder</button>
-              {hasPeople && <button type="button" onClick={onOpenFolders} className="btn border border-line bg-surface hover:bg-moss md:hidden"><FolderOpen size={19} aria-hidden /> Choose my folder</button>}
+              <button type="button" onClick={onCreate} className="btn bg-forest text-white hover:bg-forest-deep"><FolderPlus size="1.1875rem" aria-hidden /> Create my folder</button>
+              {hasPeople && <button type="button" onClick={onOpenFolders} className="btn border border-line bg-surface hover:bg-moss md:hidden"><FolderOpen size="1.1875rem" aria-hidden /> Choose my folder</button>}
             </div>
           </section>
         )}
@@ -90,14 +90,14 @@ export function UploadPanel({ trip, mine, uploads, estimate, onCreate, onOpenFol
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           {/* Android's photo picker replaces names with numbers, so Android gets the file browser first. */}
           <button type="button" onClick={() => pick(android ? filesInput : mediaInput)} className="btn bg-forest text-white hover:bg-forest-deep">
-            <Images size={19} aria-hidden /> Choose photos and videos
+            <Images size="1.1875rem" aria-hidden /> Choose photos and videos
           </button>
           <button type="button" onClick={() => pick(android ? mediaInput : filesInput)} className="btn border border-line bg-surface hover:bg-moss">
-            <FolderOpen size={19} aria-hidden /> {android ? "Use the photo picker" : "Browse files"}
+            <FolderOpen size="1.1875rem" aria-hidden /> {android ? "Use the photo picker" : "Browse files"}
           </button>
         </div>
         {android && (
-          <p className="mt-4 max-w-prose text-[15px] text-muted">
+          <p className="mt-4 max-w-prose text-[0.9375rem] text-muted">
             <strong className="text-ink">Keep the original names:</strong> use Choose photos and videos, open the menu and pick Images, Videos or your Camera folder. The photo picker replaces the names with numbers, can remove the location, and stops at 100 files.
           </p>
         )}
@@ -111,7 +111,7 @@ export function UploadPanel({ trip, mine, uploads, estimate, onCreate, onOpenFol
 
       <details className="rounded-md border border-line bg-surface px-4">
         <summary className="py-3 font-semibold">Keep full quality and location on your phone</summary>
-        <div className="grid gap-3 pb-4 text-[15px] text-muted">
+        <div className="grid gap-3 pb-4 text-[0.9375rem] text-muted">
           <p><strong className="text-ink">iPhone:</strong> in the photo picker, tap Options (or the menu button), choose Current as the format and keep Location on. For an exact copy of the original, save it to the Files app first, then use Browse files.</p>
           <p><strong className="text-ink">Android:</strong> Choose photos and videos opens your files, which keeps the name, the location and the full quality. The photo picker can change them.</p>
           <p>Keep this page open until everything is uploaded. If the connection drops, the phone locks or the page closes, open TripShots again on the same device and the upload continues from where it stopped.</p>
@@ -194,7 +194,7 @@ const UploadRow = memo(function UploadRow({ upload: u }: { upload: Upload }) {
   }[u.status];
   return (
     <li className="grid grid-cols-[24px_1fr_auto] items-center gap-3 px-4 py-3 [contain-intrinsic-size:auto_72px] [content-visibility:auto]">
-      <Icon size={20} className="text-muted" aria-hidden />
+      <Icon size="1.25rem" className="text-muted" aria-hidden />
       <div className="min-w-0">
         <p className="truncate font-medium">{u.name}</p>
         <p className={`text-sm ${u.status === "failed" ? "text-clay" : u.status === "retrying" || u.status === "asking" ? "text-ochre" : "text-muted"}`}>
@@ -203,16 +203,16 @@ const UploadRow = memo(function UploadRow({ upload: u }: { upload: Upload }) {
         {(u.status === "uploading" || u.status === "retrying") && <div className="mt-2"><ProgressBar percent={percent} label={u.name} /></div>}
       </div>
       <div className="flex min-w-11 justify-end text-sm font-semibold tabular-nums">
-        {u.status === "done" && <Check size={20} className="text-forest" aria-label="Uploaded" />}
-        {u.status === "replaced" && <Check size={20} className="text-forest" aria-label="Replaced" />}
-        {u.status === "skipped" && <Copy size={18} className="text-muted" aria-label="Skipped" />}
+        {u.status === "done" && <Check size="1.25rem" className="text-forest" aria-label="Uploaded" />}
+        {u.status === "replaced" && <Check size="1.25rem" className="text-forest" aria-label="Replaced" />}
+        {u.status === "skipped" && <Copy size="1.125rem" className="text-muted" aria-label="Skipped" />}
         {(u.status === "uploading" || u.status === "retrying") && `${percent}%`}
         {u.status === "failed" && (
           <>
             {canRetry(u)
-              ? <button type="button" className="grid size-11 place-items-center rounded-md text-forest hover:bg-moss" onClick={() => retryFailed(u.key)} aria-label={`Retry ${u.name}`}><RotateCw size={18} /></button>
-              : <span className="grid size-11 place-items-center"><CircleAlert size={20} className="text-clay" aria-label="Failed" /></span>}
-            <button type="button" className="grid size-11 place-items-center rounded-md text-muted hover:bg-moss" onClick={() => removeUpload(u.key)} aria-label={`Remove ${u.name} from this list`}><X size={18} /></button>
+              ? <button type="button" className="grid size-11 place-items-center rounded-md text-forest hover:bg-moss" onClick={() => retryFailed(u.key)} aria-label={`Retry ${u.name}`}><RotateCw size="1.125rem" /></button>
+              : <span className="grid size-11 place-items-center"><CircleAlert size="1.25rem" className="text-clay" aria-label="Failed" /></span>}
+            <button type="button" className="grid size-11 place-items-center rounded-md text-muted hover:bg-moss" onClick={() => removeUpload(u.key)} aria-label={`Remove ${u.name} from this list`}><X size="1.125rem" /></button>
           </>
         )}
       </div>

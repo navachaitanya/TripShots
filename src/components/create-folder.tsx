@@ -15,7 +15,7 @@ export function CreateFolder({ trip, suggestedName, open, onOpenChange, onCreate
         <Dialog.Content className="fixed inset-x-4 top-[12dvh] z-50 mx-auto max-h-[80dvh] max-w-md overflow-y-auto rounded-lg bg-sand px-5 pb-6 pt-4 outline-none sm:px-7">
           <div className="flex items-center justify-between gap-3">
             <Dialog.Title className="text-xl font-bold tracking-tight">Create your folder</Dialog.Title>
-            <Dialog.Close className="-mr-2 grid size-11 shrink-0 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size={20} /></Dialog.Close>
+            <Dialog.Close className="-mr-2 grid size-11 shrink-0 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size="1.25rem" /></Dialog.Close>
           </div>
           <Dialog.Description className="break-words text-muted">Your photos and videos from {trip.name} will be kept in it.</Dialog.Description>
           <CreateForm trip={trip} suggestedName={suggestedName} onCreated={onCreated} />
@@ -62,7 +62,7 @@ function CreateForm({ trip, suggestedName, onCreated }: { trip: Trip; suggestedN
         className={`h-12 w-full rounded-md border bg-white px-3.5 text-base ${error ? "border-clay" : "border-line"}`}
       />
       {error && <p id="folder-error" role="alert" className="mt-1.5 text-sm font-semibold text-clay">{error}</p>}
-      <button type="submit" disabled={busy} className="btn mt-4 h-12 w-full bg-forest text-white hover:bg-forest-deep disabled:opacity-60"><FolderPlus size={19} aria-hidden /> {busy ? "Creating" : "Create my folder"}</button>
+      <button type="submit" disabled={busy} className="btn mt-4 h-12 w-full bg-forest text-white hover:bg-forest-deep disabled:opacity-60"><FolderPlus size="1.1875rem" aria-hidden /> {busy ? "Creating" : "Create my folder"}</button>
     </form>
   );
 }

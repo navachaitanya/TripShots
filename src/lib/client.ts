@@ -43,7 +43,7 @@ async function once<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
-export const previewUrl = (id: string, width: 480 | 2048) => `${BASE}/api/preview/${id}?w=${width}`;
+export const previewUrl = (id: string, width: 480 | 800 | 1280 | 2048) => `${BASE}/api/preview/${id}?w=${width}`;
 export const mediaUrl = (id: string) => `${BASE}/api/media/${id}`;
 
 export function formatSize(bytes: number): string {

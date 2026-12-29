@@ -39,10 +39,10 @@ export function Gallery({ items, sort, layout, onOpen, locked, selected, onToggl
       {days.map(({ day, entries }) => (
         <section key={day} className="min-w-0">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 className="font-sans text-[15px] font-semibold text-muted">{day}</h2>
+            <h2 className="font-sans text-[0.9375rem] font-semibold text-muted">{day}</h2>
             {selected && <DayToggle ids={entries.filter(({ item }) => !locked(item)).map(({ item }) => item.id)} selected={selected} onToggle={onToggle} />}
           </div>
-          {layout === "list" ? <Rows entries={entries} onOpen={onOpen} locked={locked} selected={selected} onToggle={onToggle} onPeople={onPeople} /> : <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 sm:gap-x-3 lg:grid-cols-4 2xl:grid-cols-6">
+          {layout === "list" ? <Rows entries={entries} onOpen={onOpen} locked={locked} selected={selected} onToggle={onToggle} onPeople={onPeople} /> : <ul className="grid grid-cols-2 gap-x-2 gap-y-4 sm:grid-cols-3 sm:gap-x-3 lg:grid-cols-4 2xl:grid-cols-5 min-[120rem]:grid-cols-6">
             {entries.map(({ item, index }) => (
               <li key={item.id}>
                 <button type="button" {...action(item, index, { locked, selected, onToggle, onOpen })} className="group block w-full text-left disabled:opacity-45">
@@ -74,7 +74,7 @@ function action(item: Item, index: number, { locked, selected, onToggle, onOpen 
 function DayToggle({ ids, selected, onToggle }: { ids: string[]; selected: Set<string>; onToggle: Selection["onToggle"] }) {
   if (!ids.length) return null;
   const all = ids.every((id) => selected.has(id));
-  return <button type="button" onClick={() => onToggle(ids, !all)} className="-my-2.5 min-h-11 shrink-0 rounded-md px-2.5 text-[15px] font-semibold text-forest hover:bg-moss">{all ? "Deselect group" : "Select group"}</button>;
+  return <button type="button" onClick={() => onToggle(ids, !all)} className="-my-2.5 min-h-11 shrink-0 rounded-md px-2.5 text-[0.9375rem] font-semibold text-forest hover:bg-moss">{all ? "Deselect group" : "Select group"}</button>;
 }
 
 function Rows({ entries, onOpen, locked, selected, onToggle, onPeople }: { entries: { item: Item; index: number }[]; onOpen: (index: number) => void } & Selection & Social) {
@@ -92,9 +92,9 @@ function Rows({ entries, onOpen, locked, selected, onToggle, onPeople }: { entri
               <span className="hidden text-right text-sm tabular-nums text-muted lg:block">{formatSize(item.size)}</span>
             </span>
           </button>
-          <div className="pl-[78px]"><SocialLine item={item} onPeople={selected ? null : onPeople} /></div>
+          <div className="pl-[4.875rem]"><SocialLine item={item} onPeople={selected ? null : onPeople} /></div>
           </div>
-          {!selected && !locked(item) && <a href={`${mediaUrl(item.id)}?download`} download={item.name} className="grid size-11 shrink-0 place-items-center rounded-md text-forest hover:bg-moss" aria-label={`Download original of ${item.name}`}><Download size={19} /></a>}
+          {!selected && !locked(item) && <a href={`${mediaUrl(item.id)}?download`} download={item.name} className="grid size-11 shrink-0 place-items-center rounded-md text-forest hover:bg-moss" aria-label={`Download original of ${item.name}`}><Download size="1.1875rem" /></a>}
         </li>
       ))}
     </ul>
@@ -110,6 +110,7 @@ function Thumb({ item, small = false, picked }: { item: Item; small?: boolean; p
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const Icon = item.kind === "video" ? Film : ImageIcon;
+  const source = (size: 480 | 800 | 1280) => `${previewUrl(item.id, size)}${attempt ? `&try=${attempt}` : ""}`;
 
   return (
     <span className="relative grid aspect-square place-items-center overflow-hidden rounded-sm bg-[#e6ddcb]">
@@ -123,7 +124,10 @@ function Thumb({ item, small = false, picked }: { item: Item; small?: boolean; p
         // eslint-disable-next-line @next/next/no-img-element
         <img
           key={attempt}
-          src={`${previewUrl(item.id, 480)}${attempt ? `&try=${attempt}` : ""}`}
+          // A preview's size is its longer side and the tile is square, so what counts is the shorter side: about three quarters.
+          srcSet={([[480, 360], [800, 600], [1280, 960]] as const).map(([size, short]) => `${source(size)} ${short}w`).join(", ")}
+          sizes={small ? "4rem" : "(min-width: 120rem) 15vw, (min-width: 96rem) 17vw, (min-width: 64rem) 21vw, (min-width: 48rem) 24vw, (min-width: 40rem) 32vw, 48vw"}
+          src={source(480)}
           alt=""
           loading="lazy"
           decoding="async"

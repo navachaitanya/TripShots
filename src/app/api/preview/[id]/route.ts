@@ -5,7 +5,7 @@ import { requireMedia } from "@/lib/folder-access";
 import { respond } from "@/lib/http";
 import { noteDownload } from "@/lib/social";
 
-const WIDTHS = [480, 1280, 2048];
+const WIDTHS = [480, 800, 1280, 2048];
 
 /** A smaller copy made by Drive. It also lets browsers without HEIC support show iPhone photos. */
 export const GET = (req: NextRequest, ctx: RouteContext<"/api/preview/[id]">) =>

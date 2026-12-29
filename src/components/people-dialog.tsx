@@ -17,7 +17,7 @@ export function PeopleDialog({ item, onClose }: { item: Item | null; onClose: ()
         <Dialog.Content className="fixed inset-x-4 top-[12dvh] z-[61] mx-auto max-h-[76dvh] max-w-md overflow-y-auto rounded-lg bg-sand px-5 pb-5 pt-4 text-ink outline-none sm:px-7">
           <div className="flex items-center justify-between gap-3">
             <Dialog.Title className="text-xl font-bold tracking-tight">Views and reactions</Dialog.Title>
-            <Dialog.Close className="-mr-2 grid size-11 shrink-0 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size={20} /></Dialog.Close>
+            <Dialog.Close className="-mr-2 grid size-11 shrink-0 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size="1.25rem" /></Dialog.Close>
           </div>
           <Dialog.Description className="truncate text-muted">{item?.name}</Dialog.Description>
           {item && <People key={item.id} id={item.id} />}
@@ -55,7 +55,7 @@ function People({ id }: { id: string }) {
               </div>
               {p.reaction
                 ? <span role="img" aria-label={LOOK[p.reaction].name} className="text-2xl leading-none">{LOOK[p.reaction].emoji}</span>
-                : <Eye size={18} className="text-muted" aria-label="Viewed" />}
+                : <Eye size="1.125rem" className="text-muted" aria-label="Viewed" />}
             </li>
           ))}
         </ul>

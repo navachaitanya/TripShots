@@ -151,7 +151,7 @@ export type AdminView = {
   uploads: boolean;
   passcode: { enabled: boolean; isSet: boolean; role: PasscodeRole };
   captcha: { enabled: boolean; ready: boolean; siteKey: string | null };
-  google: { enabled: boolean; ready: boolean; newAccounts: NewAccountRole; redirectUri: string | null };
+  google: { enabled: boolean; ready: boolean; keys: boolean; newAccounts: NewAccountRole; redirectUri: string | null };
   members: Member[];
   /** People with their own passcode */
   people: { id: string; name: string; role: PasscodeRole; createdAt: string; lastSignIn: string | null }[];
@@ -168,8 +168,18 @@ export type DownloadPlan = { id: string; skipped: number; parts: { files: number
 type Amounts = { photos: number; videos: number; photoBytes: number; videoBytes: number };
 
 /** `name` is null for files that are not in a person's folder. */
-export type PersonStats = Amounts & { name: string | null; trips: string[]; lastUpload: string | null; lastSignIn: string | null };
-export type AdminStats = { at: string; trips: number; total: Amounts; people: PersonStats[] };
+export type PersonStats = Amounts & { name: string | null; trips: string[]; lastUpload: string | null; lastSignIn: string | null; places: (Amounts & { tripId: string; trip: string; folderId: string | null })[] };
+export type AdminStats = { at: string; trips: number; total: Amounts; people: PersonStats[]; byTrip: (Amounts & { id: string; name: string })[] };
+
+/** What a browser did, latest first, at most `limit` of each. Times are missing on what older versions counted. */
+export type VisitorActivity = {
+  limit: number;
+  viewed: { id: string; name: string | null; at: string | null }[];
+  reacted: { id: string; name: string | null; at: string | null; reaction: Reaction }[];
+  uploaded: { id: string; name: string; at: string; folder: string; size: number }[];
+  downloaded: { name: string; files: number; size: number; at: string }[];
+  visits: string[];
+};
 
 export type SignedIn = {
   id: string;

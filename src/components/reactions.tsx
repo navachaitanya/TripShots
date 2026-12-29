@@ -31,7 +31,7 @@ export function SocialLine({ item, onPeople }: { item: Item; onPeople: ((item: I
   const top = REACTIONS.filter((r) => social.reactions[r]).sort((a, b) => social.reactions[b]! - social.reactions[a]!).slice(0, 3);
   const line = (
     <>
-      <span className="flex items-center gap-1"><Eye size={15} aria-hidden /> {social.views.toLocaleString()}</span>
+      <span className="flex items-center gap-1"><Eye size="0.9375rem" aria-hidden /> {social.views.toLocaleString()}</span>
       {count > 0 && <span className="flex items-center gap-1"><span aria-hidden>{top.map((r) => LOOK[r].emoji).join("")}</span> {count.toLocaleString()}</span>}
     </>
   );
@@ -59,7 +59,7 @@ export function ReactionBar({ item, onSocial, onPeople }: { item: Item; onSocial
 
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-1 text-night-text">
-      <button type="button" onClick={onPeople} aria-label={`${socialText(item)}. See who`} className="mr-2 flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm tabular-nums text-[#c3cdc4] underline underline-offset-4 hover:bg-night-soft"><Eye size={17} aria-hidden /> {socialText(item)}</button>
+      <button type="button" onClick={onPeople} aria-label={`${socialText(item)}. See who`} className="mr-2 flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm tabular-nums text-[#c3cdc4] underline underline-offset-4 hover:bg-night-soft"><Eye size="1.0625rem" aria-hidden /> {socialText(item)}</button>
       <div role="group" aria-label="Reactions" className="flex">
         {REACTIONS.map((kind) => {
           const n = social.reactions[kind] ?? 0;

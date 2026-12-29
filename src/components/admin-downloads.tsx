@@ -45,7 +45,7 @@ export function Downloads({ attempt }: { attempt: (run: () => Promise<void>) => 
               <ul className="divide-y divide-line border-t border-line">
                 {trip.people.map((person) => (
                   <li key={person.id} className="flex items-center justify-between gap-5 py-2.5 pl-11 pr-4">
-                    <span className="flex min-w-0 items-center gap-2.5 font-medium"><FolderIcon size={18} className="shrink-0 text-muted" aria-hidden /><span className="min-w-0 break-words">{person.name}</span></span>
+                    <span className="flex min-w-0 items-center gap-2.5 font-medium"><FolderIcon size="1.125rem" className="shrink-0 text-muted" aria-hidden /><span className="min-w-0 break-words">{person.name}</span></span>
                     {/* Keeps its own setting while the trip is off, and uses it again afterwards. */}
                     <Toggle on={!trip.noDownload && !person.noDownload} disabled={trip.noDownload} label={`Allow downloads from ${person.name} in ${trip.name}`} onChange={(on) => change(person.id, on)} />
                   </li>

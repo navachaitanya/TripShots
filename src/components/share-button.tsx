@@ -13,14 +13,14 @@ export function ShareButton(props: ShareProps) {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger className="btn shrink-0 border border-line bg-surface px-3.5 hover:bg-moss" aria-label={view === "upload" ? "Share the upload link" : "Share this gallery"}>
-        <Share2 size={18} aria-hidden /><span className="hidden sm:inline">Share</span>
+        <Share2 size="1.125rem" aria-hidden /><span className="hidden sm:inline">Share</span>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-night/50" />
         <Dialog.Content className="fixed inset-x-4 top-[12dvh] z-50 mx-auto max-h-[80dvh] max-w-md overflow-y-auto rounded-lg bg-sand px-5 pb-6 pt-4 outline-none sm:px-7">
           <div className="flex items-center justify-between gap-3">
             <Dialog.Title className="text-xl font-bold tracking-tight">{view === "upload" ? "Share the upload link" : "Share this gallery"}</Dialog.Title>
-            <Dialog.Close className="-mr-2 grid size-11 shrink-0 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size={20} /></Dialog.Close>
+            <Dialog.Close className="-mr-2 grid size-11 shrink-0 place-items-center rounded-md hover:bg-moss" aria-label="Close"><X size="1.25rem" /></Dialog.Close>
           </div>
           <ShareForm {...props} />
         </Dialog.Content>
@@ -100,8 +100,8 @@ function ShareForm({ trip, person, view }: ShareProps) {
       <input id="share-name" value={name} maxLength={40} autoComplete="off" aria-describedby="share-help" onChange={(e) => { setName(e.target.value); setManual(null); setCopied(false); }} className="h-12 w-full rounded-md border border-line bg-white px-3.5 text-base" />
       <p id="share-help" className="mt-1.5 text-sm text-muted">With a name, the link is tracked under that name. The owner sees what is viewed, downloaded, uploaded and created through it, and the name can show next to views and reactions. Make one link for each person.</p>
       <div className="mt-5 flex flex-wrap gap-2">
-        {phone && <button type="submit" className="btn flex-1 bg-forest text-white hover:bg-forest-deep"><Share2 size={18} aria-hidden /> Share</button>}
-        <button type={phone ? "button" : "submit"} onClick={phone ? copy : undefined} className={`btn flex-1 ${phone ? "border border-line bg-surface hover:bg-moss" : "bg-forest text-white hover:bg-forest-deep"}`}>{copied ? <Check size={18} aria-hidden /> : <Copy size={18} aria-hidden />} {copied ? "Link copied" : "Copy link"}</button>
+        {phone && <button type="submit" className="btn flex-1 bg-forest text-white hover:bg-forest-deep"><Share2 size="1.125rem" aria-hidden /> Share</button>}
+        <button type={phone ? "button" : "submit"} onClick={phone ? copy : undefined} className={`btn flex-1 ${phone ? "border border-line bg-surface hover:bg-moss" : "bg-forest text-white hover:bg-forest-deep"}`}>{copied ? <Check size="1.125rem" aria-hidden /> : <Copy size="1.125rem" aria-hidden />} {copied ? "Link copied" : "Copy link"}</button>
       </div>
       {!phone && (
         <div className="mt-2 flex flex-wrap gap-2">

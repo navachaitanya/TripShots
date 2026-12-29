@@ -3,7 +3,7 @@
 import { Film, Image as ImageIcon } from "lucide-react";
 import { formatDuration, formatSize } from "@/lib/client";
 import type { LiveEvent, LiveView } from "@/lib/types";
-import { count, when } from "./admin-parts";
+import { count, Tile, when } from "./admin-parts";
 import { LOOK } from "./reactions";
 
 const card = "divide-y divide-line rounded-lg border border-line bg-surface";
@@ -18,7 +18,7 @@ function UpdateAdvice({ workload: w }: { workload: LiveView["workload"] }) {
   return (
     <div role="status" className={`mt-4 rounded-md border px-4 py-3 ${busy ? "border-ochre bg-surface" : "border-forest bg-moss"}`}>
       <p className="font-semibold">{busy ? "Better wait before updating the site" : "Good time to update the site"}</p>
-      <p className="text-[15px] text-muted">
+      <p className="text-[0.9375rem] text-muted">
         {busy ? `${busy}.${w.uploading ? (w.secondsLeft === null ? " The time left is not known yet." : ` The uploads need ${formatDuration(w.secondsLeft)} more.`) : ""} The update script waits for them by itself.` : "Nobody is uploading, downloading or playing a video."}
       </p>
     </div>
@@ -26,29 +26,25 @@ function UpdateAdvice({ workload: w }: { workload: LiveView["workload"] }) {
 }
 
 /** The numbers at a glance, for the first page after signing in. */
-export function LiveTiles({ live }: { live: LiveView }) {
+export type LivePlace = "visitors" | "live-uploads" | "live-watching" | "live-downloads";
+
+export function LiveTiles({ live, onPick }: { live: LiveView; onPick: (place: LivePlace) => void }) {
   const uploading = live.uploads.filter((u) => u.left || u.files.length);
   const left = uploading.reduce((sum, u) => sum + Math.max(u.left, u.files.length), 0);
   const failed = live.uploads.reduce((sum, u) => sum + u.failed, 0);
   const videos = live.watching.filter((w) => w.kind === "video");
   const playing = videos.filter((w) => w.playing).length;
-  const tiles: [string, number, string | null][] = [
-    ["On the site", live.online, null],
-    ["Uploading", uploading.length, [left > 0 && `${count(left, "file")} to go`, live.up > 0 && speed(live.up), failed > 0 && `${failed} failed`].filter(Boolean).join(", ") || null],
-    ["Videos open", videos.length, videos.length ? `${playing} playing` : null],
-    ["Photos open", live.watching.length - videos.length, null],
-    ["Downloads", live.downloads.length, live.downloads.length && live.down > 0 ? speed(live.down) : null],
+  const tiles: [string, number, string | null, LivePlace][] = [
+    ["On the site", live.online, null, "visitors"],
+    ["Uploading", uploading.length, [left > 0 && `${count(left, "file")} to go`, live.up > 0 && speed(live.up), failed > 0 && `${failed} failed`].filter(Boolean).join(", ") || null, "live-uploads"],
+    ["Videos open", videos.length, videos.length ? `${playing} playing` : null, "live-watching"],
+    ["Photos open", live.watching.length - videos.length, null, "live-watching"],
+    ["Downloads", live.downloads.length, live.downloads.length && live.down > 0 ? speed(live.down) : null, "live-downloads"],
   ];
   return (
-    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-3 xl:grid-cols-5">
-      {tiles.map(([label, n, extra]) => (
-        <div key={label} className="bg-surface px-4 py-4 max-sm:nth-5:col-span-2 sm:px-5">
-          <dt className="text-[15px] font-medium text-muted">{label}</dt>
-          <dd className="mt-1 text-3xl font-bold tabular-nums tracking-tight">{n.toLocaleString()}{extra && <span className="block text-sm font-normal tracking-normal text-muted">{extra}</span>}</dd>
-        </div>
-      ))}
-      <div className="hidden bg-surface sm:block xl:hidden" aria-hidden />
-    </dl>
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+      {tiles.map(([label, n, extra, place]) => <Tile key={label} label={label} value={n} extra={extra} onClick={() => onPick(place)} />)}
+    </div>
   );
 }
 
@@ -61,23 +57,23 @@ function Bar({ done, total, label }: { done: number; total: number; label: strin
   );
 }
 
-function Block({ title, empty, children }: { title: string; empty: string | null; children: React.ReactNode }) {
+function Block({ id, title, empty, children }: { id?: string; title: string; empty: string | null; children: React.ReactNode }) {
   return (
-    <section className="mt-10">
+    <section id={id} className="mt-10 scroll-mt-24 md:scroll-mt-6">
       <h2 className="text-xl font-bold tracking-tight">{title}</h2>
       {empty ? <p className="mt-2 text-muted">{empty}</p> : <ul className={`mt-4 ${card}`}>{children}</ul>}
     </section>
   );
 }
 
-export function Live({ live }: { live: LiveView }) {
+export function Live({ live, onPick }: { live: LiveView; onPick: (place: LivePlace) => void }) {
   return (
     <>
       {live.database === null && <p role="alert" className="mb-4 rounded-md border border-clay bg-surface px-4 py-3 font-semibold text-clay">The database does not answer, so views, reactions and names are not counted now. Photos and uploads still work. Check the log on the server.</p>}
-      <LiveTiles live={live} />
+      <LiveTiles live={live} onPick={onPick} />
       <UpdateAdvice workload={live.workload} />
 
-      <Block title="Uploads in progress" empty={live.uploads.length ? null : "Nobody is uploading right now."}>
+      <Block id="live-uploads" title="Uploads in progress" empty={live.uploads.length ? null : "Nobody is uploading right now."}>
         {live.uploads.map((u, i) => (
           <li key={i} className="px-4 py-3.5 sm:px-5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-6">
@@ -86,7 +82,7 @@ export function Live({ live }: { live: LiveView }) {
             </div>
             {u.total > 0 && (
               <>
-                <p className="mt-0.5 text-[15px] tabular-nums">{u.total - u.left} of {count(u.total, "file")} done{u.bytesLeft > 0 && `, ${formatSize(u.bytesLeft)} to go`}</p>
+                <p className="mt-0.5 text-[0.9375rem] tabular-nums">{u.total - u.left} of {count(u.total, "file")} done{u.bytesLeft > 0 && `, ${formatSize(u.bytesLeft)} to go`}</p>
                 <Bar done={u.total - u.left} total={u.total} label={`Files of ${whoOf(u)}`} />
               </>
             )}
@@ -105,12 +101,12 @@ export function Live({ live }: { live: LiveView }) {
         ))}
       </Block>
 
-      <Block title="Watching now" empty={live.watching.length ? null : "Nobody has a photo or video open."}>
+      <Block id="live-watching" title="Watching now" empty={live.watching.length ? null : "Nobody has a photo or video open."}>
         {live.watching.map((w, i) => {
           const Icon = w.kind === "video" ? Film : ImageIcon;
           return (
             <li key={i} className="flex items-center gap-3.5 px-4 py-3 sm:px-5">
-              <Icon size={19} className="shrink-0 text-muted" aria-hidden />
+              <Icon size="1.1875rem" className="shrink-0 text-muted" aria-hidden />
               <div className="min-w-0 flex-1">
                 <p className="break-words font-medium">{whoOf(w)}{w.name && <span className="text-sm font-normal text-muted"> · {w.device}</span>}</p>
                 <p className="truncate text-sm text-muted">{w.file}</p>
@@ -121,8 +117,7 @@ export function Live({ live }: { live: LiveView }) {
         })}
       </Block>
 
-      {live.downloads.length > 0 && (
-        <Block title="Downloads in progress" empty={null}>
+        <Block id="live-downloads" title="Downloads in progress" empty={live.downloads.length ? null : "Nobody is downloading right now."}>
           {live.downloads.map((d, i) => (
             <li key={i} className="px-4 py-3 sm:px-5">
               <p className="break-words font-medium">{whoOf(d)}</p>
@@ -131,7 +126,6 @@ export function Live({ live }: { live: LiveView }) {
             </li>
           ))}
         </Block>
-      )}
 
       {live.copies.length > 0 && (
         <Block title="Videos being prepared" empty={null}>

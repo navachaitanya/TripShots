@@ -5,7 +5,7 @@ import { AlertDialog } from "radix-ui";
 import { Check, Folder as FolderIcon, Trash2, UserPlus, X } from "lucide-react";
 import { api } from "@/lib/client";
 import type { AdminView, FolderAccess, Member, MemberRole, Trip } from "@/lib/types";
-import { Collapsible, count, field, Options, ROLE_NAMES, send, Toggle, when, type Change } from "./admin-parts";
+import { Collapsible, count, field, Line, Options, ROLE_NAMES, send, Toggle, when, type Change } from "./admin-parts";
 
 type Folders = { access: FolderAccess; folders: string[]; folder: string | null };
 type Update = { role: MemberRole } & Partial<Folders>;
@@ -88,7 +88,7 @@ export function Accounts({ view, superadmin, change }: { view: AdminView; supera
   const others = members.filter((m) => m.role !== "pending").sort((a, b) => order[a.role] - order[b.role] || byName(a, b));
   const folderProps = { trips, failed: tripsFailed, retry: loadTrips };
   const removeButton = (m: Member) => (
-    <button type="button" onClick={() => setQuestion({ title: `Remove ${m.name || m.email}?`, text: "They are signed out and disappear from this list. Their photos stay. If they sign in again, they are treated as a new account.", action: "Remove", run: () => void remove(m) })} className="-mr-2 grid size-11 shrink-0 place-items-center rounded-md text-clay hover:bg-moss" aria-label={`Remove ${m.name || m.email}`}><Trash2 size={18} /></button>
+    <button type="button" onClick={() => setQuestion({ title: `Remove ${m.name || m.email}?`, text: "They are signed out and disappear from this list. Their photos stay. If they sign in again, they are treated as a new account.", action: "Remove", run: () => void remove(m) })} className="-mr-2 grid size-11 shrink-0 place-items-center rounded-md text-clay hover:bg-moss" aria-label={`Remove ${m.name || m.email}`}><Trash2 size="1.125rem" /></button>
   );
 
   return (
@@ -99,13 +99,16 @@ export function Accounts({ view, superadmin, change }: { view: AdminView; supera
           <ul className="mt-3 divide-y divide-line rounded-lg border border-ochre bg-surface">
             {waiting.map((m) => (
               <li key={m.email} className="px-4 py-4 sm:px-5">
-                <div className="flex items-start justify-between gap-3"><Who member={m} />{removeButton(m)}</div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" onClick={() => setRole(m, "uploader")} className="btn bg-forest px-4 text-white hover:bg-forest-deep"><Check size={18} aria-hidden /> Approve</button>
-                  <button type="button" onClick={() => setRole(m, "viewer")} className="btn border border-line px-4 hover:bg-moss">Approve for viewing only</button>
-                  <button type="button" onClick={() => setRole(m, "blocked")} className="btn px-4 text-clay hover:bg-moss">Block</button>
+                <Person member={m} remove={removeButton(m)}>
+                <Line name="Decision">
+                <div className="grid grid-cols-2 gap-2 max-sm:[&>:first-child]:col-span-2 sm:flex">
+                  <button type="button" onClick={() => setRole(m, "uploader")} className="btn bg-forest px-4 text-white hover:bg-forest-deep"><Check size="1.125rem" aria-hidden /> Approve</button>
+                  <button type="button" onClick={() => setRole(m, "viewer")} className="btn border border-line px-4 hover:bg-moss"><span className="sm:hidden">View only</span><span className="max-sm:hidden">Approve for viewing only</span></button>
+                  <button type="button" onClick={() => setRole(m, "blocked")} className="btn px-4 text-clay hover:bg-moss max-sm:border max-sm:border-line">Block</button>
                 </div>
+                </Line>
                 <FolderChoice who={m.name || m.email} value={foldersOf(m)} onChange={(next) => setFolders(m, next)} {...folderProps} />
+                </Person>
               </li>
             ))}
           </ul>
@@ -121,14 +124,15 @@ export function Accounts({ view, superadmin, change }: { view: AdminView; supera
               const roles = (["pending", "viewer", "uploader", "admin", "blocked"] as const).filter((r) => superadmin || r !== "admin");
               return (
                 <li key={m.email} className="px-4 py-4 sm:px-5">
-                  <div className="flex items-start justify-between gap-3"><Who member={m} />{!locked && removeButton(m)}</div>
-                  {locked ? <p className="mt-1 text-sm text-muted">Only the superadmin can change admins.</p> : (
+                  <Person member={m} remove={!locked && removeButton(m)}>
+                  {locked ? <p className="text-sm text-muted">Only the superadmin can change admins.</p> : (
                     <>
-                      <Options className="mt-3" label={`Access of ${m.name || m.email}`} value={m.role} options={roles.map((r) => [r, ROLE_NAMES[r]])} onChange={(role) => setRole(m, role)} />
-                      {m.role === "admin" && <p className="mt-3 text-sm text-muted">Admins see every folder.</p>}
+                      <Line name="Access"><Options label={`Access of ${m.name || m.email}`} value={m.role} options={roles.map((r) => [r, ROLE_NAMES[r]])} onChange={(role) => setRole(m, role)} /></Line>
+                      {m.role === "admin" && <Line name="Folders"><p className="text-muted lg:pt-3">Admins see every folder.</p></Line>}
                       {(m.role === "viewer" || m.role === "uploader") && <FolderChoice who={m.name || m.email} value={foldersOf(m)} onChange={(next) => setFolders(m, next)} {...folderProps} />}
                     </>
                   )}
+                  </Person>
                 </li>
               );
             })}
@@ -155,8 +159,8 @@ export function Accounts({ view, superadmin, change }: { view: AdminView; supera
       <div role="status" className="pointer-events-none fixed inset-x-4 bottom-[max(16px,env(safe-area-inset-bottom))] z-30 flex justify-center">
         {notice && (
           <div key={notice.id} className={`pointer-events-auto flex max-w-md items-center gap-3 rounded-md py-1.5 pl-4 pr-1.5 text-white shadow-[0_8px_28px_rgb(28_42_34/0.25)] ${notice.ok ? "bg-forest-deep" : "bg-clay"}`}>
-            <p className="min-w-0 break-words text-[15px] font-medium">{notice.text}</p>
-            <button type="button" onClick={() => setNotice(null)} className="grid size-10 shrink-0 place-items-center rounded-sm hover:bg-white/15" aria-label="Close this message"><X size={18} /></button>
+            <p className="min-w-0 break-words text-[0.9375rem] font-medium">{notice.text}</p>
+            <button type="button" onClick={() => setNotice(null)} className="grid size-10 shrink-0 place-items-center rounded-sm hover:bg-white/15" aria-label="Close this message"><X size="1.125rem" /></button>
           </div>
         )}
       </div>
@@ -164,10 +168,19 @@ export function Accounts({ view, superadmin, change }: { view: AdminView; supera
   );
 }
 
+/** One person: who it is on the left, the choices in rows next to it on wide screens. */
+const Person = ({ member, remove, children }: { member: Member; remove: React.ReactNode; children: React.ReactNode }) => (
+  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3 2xl:grid-cols-[17rem_minmax(0,1fr)_auto]">
+    <Who member={member} />
+    <div className="2xl:order-last">{remove}</div>
+    <div className="col-span-2 grid gap-3 2xl:col-span-1">{children}</div>
+  </div>
+);
+
 function Who({ member: m }: { member: Member }) {
   return (
     <div className="min-w-0">
-      <p className="break-words font-semibold">{m.name || m.email} <span className={`ml-1 text-sm ${BADGE[m.role]}`}>{ROLE_NAMES[m.role]}</span></p>
+      <p className="break-words font-semibold">{m.name || m.email} <span className={`block text-sm ${BADGE[m.role]}`}>{ROLE_NAMES[m.role]}</span></p>
       <p className="break-words text-sm text-muted">{m.name && `${m.email} · `}{m.lastSignIn ? `Last login ${when(m.lastSignIn)}` : "Has not logged in yet"}</p>
     </div>
   );
@@ -194,8 +207,8 @@ function FolderChoice({ who, value, onChange, trips, failed, retry }: { who: str
     : !trips && <p className="mt-2 text-sm text-muted">Finding the folders</p>;
 
   return (
-    <div className="mt-4">
-      <p className="mb-1.5 text-sm font-semibold" aria-hidden>Folders they can open</p>
+    <>
+      <Line name="Folders">
       <Options label={`Folders of ${who}`} value={access} options={(Object.keys(ACCESS_NAMES) as FolderAccess[]).map((key) => [key, ACCESS_NAMES[key]])} onChange={(next) => onChange({ access: next })} />
       {access === "some" && (problem || (
         <div className="mt-3 divide-y divide-line rounded-md border border-line">
@@ -215,7 +228,7 @@ function FolderChoice({ who, value, onChange, trips, failed, retry }: { who: str
                       const own = same(p.name, folder);
                       return (
                         <li key={p.id} className="flex items-center justify-between gap-4 py-1.5 pl-11 pr-4">
-                          <span className="flex min-w-0 items-center gap-2.5"><FolderIcon size={17} className="shrink-0 text-muted" aria-hidden /><span className="min-w-0 break-words">{p.name}{own && <span className="text-sm text-muted"> Their own</span>}</span></span>
+                          <span className="flex min-w-0 items-center gap-2.5"><FolderIcon size="1.0625rem" className="shrink-0 text-muted" aria-hidden /><span className="min-w-0 break-words">{p.name}{own && <span className="text-sm text-muted"> Their own</span>}</span></span>
                           <Toggle on={isOn(trip, p.id, p.name)} disabled={all || own} label={`${who} can open ${p.name} in ${trip.name}`} onChange={async (on) => { setFolder(p.id, on); return true; }} />
                         </li>
                       );
@@ -228,19 +241,22 @@ function FolderChoice({ who, value, onChange, trips, failed, retry }: { who: str
           {!trips!.length && <p className="px-4 py-3 text-sm text-muted">There are no trips yet.</p>}
         </div>
       ))}
+      </Line>
       {access !== "none" && (
-        <div className="mt-3 rounded-md border border-line">
-          <Collapsible title="Their own folder" note={folder ?? "Not linked"}>
+        <Line name="Own folder">
+        <div className="rounded-md border border-line">
+          <Collapsible title={folder ?? "Not linked"}>
             {problem || (
               <div className="px-4 pb-4">
                 <p className="mb-2 text-sm text-muted">It is chosen for them when they upload, in every trip that has a folder with this name.</p>
-                <Options label={`Own folder of ${who}`} value={names.find((name) => same(name, folder)) ?? folder ?? ""} options={[["", "Not linked"], ...(folder && !names.some((name) => same(name, folder)) ? [[folder, folder] as [string, string]] : []), ...names.map((name): [string, string] => [name, name])]} onChange={(name) => onChange({ folder: name || null })} />
+                <Options many label={`Own folder of ${who}`} value={names.find((name) => same(name, folder)) ?? folder ?? ""} options={[["", "Not linked"], ...(folder && !names.some((name) => same(name, folder)) ? [[folder, folder] as [string, string]] : []), ...names.map((name): [string, string] => [name, name])]} onChange={(name) => onChange({ folder: name || null })} />
               </div>
             )}
           </Collapsible>
         </div>
+        </Line>
       )}
-    </div>
+    </>
   );
 }
 
@@ -256,7 +272,7 @@ function AddUser({ superadmin, known, folderProps, onAdd }: { superadmin: boolea
     <section aria-labelledby="add-title" className="mt-7">
       <h2 id="add-title" className="text-lg font-bold tracking-tight">Add a user</h2>
       <form
-        className="mt-3 rounded-lg border border-line bg-surface px-4 py-4 sm:px-5"
+        className="mt-3 grid gap-3 rounded-lg border border-line bg-surface px-4 py-4 sm:px-5"
         onSubmit={async (e) => {
           e.preventDefault();
           if (exists) return;
@@ -268,12 +284,14 @@ function AddUser({ superadmin, known, folderProps, onAdd }: { superadmin: boolea
           setBusy(false);
         }}
       >
+        <div>
         <label htmlFor="member-email" className="mb-1.5 block font-medium">Google account email</label>
         <input id="member-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" aria-describedby={exists ? "member-exists" : undefined} className={`${field} w-full max-w-md`} />
         {exists && <p id="member-exists" role="alert" className="mt-1.5 text-sm font-semibold text-clay">This person is already in the list above.</p>}
-        <Options className="mt-4" label="Access of the new user" value={role} options={(["viewer", "uploader", "admin"] as const).filter((r) => superadmin || r !== "admin").map((r) => [r, ROLE_NAMES[r]])} onChange={setRole} />
+        </div>
+        <Line name="Access"><Options label="Access of the new user" value={role} options={(["viewer", "uploader", "admin"] as const).filter((r) => superadmin || r !== "admin").map((r) => [r, ROLE_NAMES[r]])} onChange={setRole} /></Line>
         {role !== "admin" && <FolderChoice who="the new user" value={folders} onChange={(next) => setFolders((old) => ({ ...old, ...next }))} {...folderProps} />}
-        <button type="submit" disabled={busy || exists} className="btn mt-4 bg-forest text-white hover:bg-forest-deep disabled:opacity-60"><UserPlus size={18} aria-hidden /> {busy ? "Adding" : "Add user"}</button>
+        <button type="submit" disabled={busy || exists} className="btn mt-1 justify-self-stretch bg-forest text-white hover:bg-forest-deep disabled:opacity-60 sm:justify-self-start"><UserPlus size="1.125rem" aria-hidden /> {busy ? "Adding" : "Add user"}</button>
       </form>
     </section>
   );

@@ -54,7 +54,11 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
   views, reactions, downloads, uploads and created folders of the browsers that opened it. The page removes via from the address.
 - Personal passcodes (2026-12-28): made in Admin > Passcode, shown once, stored as an HMAC. They work when the passcode
   switch is on, with or without a shared passcode.
-- Trips (2026-12-29): admins create trips at Admin > Trips. Renaming and removing stays in Google Drive.
+- Trips (2026-12-29): admins create and rename trips and folders at Admin > Trips. Deleting stays in Google Drive. An account
+  that is linked to a renamed folder follows, unless another trip still has the old name.
+- Details (2026-12-29): every number on the admin pages opens what is behind it (visitors, shared links, people, trips).
+- Size (2026-12-29): everything is in rem; the root is 17 px on phones, 18 px on computers, 19 px on very wide screens. The
+  sidebar starts at 68rem. Gallery tiles load 480, 800 or 1280 px previews, depending on the screen.
 - Google users and folders (2026-12-29): an admin can link a Google account to an existing folder name (all trips). It is then
   the preselected upload folder and the name shown.
 - Folder access per Google user (2026-12-29): all folders, chosen ones (whole trips or single folders, plus the linked one) or
