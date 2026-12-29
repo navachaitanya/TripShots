@@ -163,8 +163,10 @@ With both the passcode and Google sign-in on, either one lets people in.
    `SITE_URL` must be `https://YOUR-DOMAIN`; `setup-deploy-run.sh --domain YOUR-DOMAIN` fills it in.
 4. Run `./setup-deploy-run.sh`, then turn the switch on.
 
-Under **Users** you can add friends by their Google address before that. Choose **Their folder** for someone who has already
-uploaded: after signing in they appear under that name and their uploads go there.
+Under **Users** you can add friends by their Google address before that. Open **Their own folder** for someone who has already
+uploaded and pick it: after signing in they appear under that name and their uploads go there. **Folders they can open** is
+all, only chosen trips and folders, or none. This applies to Google accounts. Someone who also has a passcode could sign in
+with that instead and see everything, so turn the passcode off if folders must stay private.
 
 **Security check:** in the Cloudflare dashboard, open **Turnstile**, add a widget for your domain (mode Managed), put its keys in
 `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, and run `./setup-deploy-run.sh`. On the admin page, open **Security check**.

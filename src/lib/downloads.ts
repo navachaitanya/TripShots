@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { DriveError, fetchContent, listFolderFiles, requireFile, requirePlace, toDriveError, type DriveFile } from "./drive";
 import { isClosed, REFUSED } from "./download-rules";
+import { foldersIn, HIDDEN, reaches, type Limit } from "./folder-access";
 import type { DownloadPlan } from "./types";
 import type { ZipEntry } from "./zip";
 
@@ -33,14 +34,17 @@ function unique(path: string, used: Set<string>): string {
 }
 
 /** Works out what goes into which ZIP file. Without `ids` it is everything in the folder. Files in closed folders are left out. */
-export async function planDownload(folderId: string, ids: string[] | null, closed: Set<string>): Promise<DownloadPlan> {
-  const { trip, person } = await requirePlace(folderId);
+export async function planDownload(folderId: string, ids: string[] | null, closed: Set<string>, limit: Limit): Promise<DownloadPlan> {
+  const place = await requirePlace(folderId);
+  const { trip, person } = place;
+  if (!foldersIn(place, limit).length || (person && !reaches(limit, place))) throw HIDDEN();
   let files: DriveFile[] = [];
   if (ids) {
     const distinct = [...new Set(ids)];
     for (let i = 0; i < distinct.length; i += 10) files.push(...(await Promise.all(distinct.slice(i, i + 10).map(requireFile))));
+    if (limit) for (const file of files) if (!reaches(limit, await requirePlace(file.parents![0]))) throw new DriveError(404, "not_found", "File not found.");
   } else {
-    files.push(...(await listFolderFiles(person ? [person.id] : [trip.id, ...trip.people.map((p) => p.id)])));
+    files.push(...(await listFolderFiles(foldersIn(place, limit))));
   }
   if (!files.length) throw new DriveError(404, "empty", "There is nothing to download here yet.");
   const found = files.length;
@@ -76,12 +80,13 @@ export async function planDownload(folderId: string, ids: string[] | null, close
   return { id, skipped: found - files.length, parts: parts.map((part) => ({ files: part.length, bytes: part.reduce((sum, f) => sum + f.size, 0) })) };
 }
 
-export async function openPart(id: string, number: number, closed: Set<string>): Promise<{ name: string; entries: ZipEntry[] }> {
+export async function openPart(id: string, number: number, closed: Set<string>, limit: Limit): Promise<{ name: string; entries: ZipEntry[] }> {
   const plan = plans().get(id);
   const part = plan?.parts[number - 1];
   if (!plan || !part) throw new DriveError(410, "expired", "This download has expired. Go back to TripShots and start it again.");
   // Downloads can be turned off after this one was prepared.
   if (closed.size) for (const folder of plan.folders) if (isClosed(closed, await requirePlace(folder))) throw REFUSED();
+  if (limit) for (const folder of plan.folders) if (!reaches(limit, await requirePlace(folder))) throw HIDDEN();
   const entries = part.map(({ id: fileId, path, size, modified }) => ({
     path,
     size,

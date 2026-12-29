@@ -1,9 +1,9 @@
 import { open } from "node:fs/promises";
 import { Readable } from "node:stream";
 import type { NextRequest } from "next/server";
-import { requireMediaAccess } from "@/lib/access";
 import { requireDownload } from "@/lib/download-rules";
-import { DriveError, requireFile } from "@/lib/drive";
+import { DriveError } from "@/lib/drive";
+import { requireMedia } from "@/lib/folder-access";
 import { respond } from "@/lib/http";
 import { noteDownload } from "@/lib/social";
 import { markWatched, playablePath } from "@/lib/playable";
@@ -12,8 +12,7 @@ import { markWatched, playablePath } from "@/lib/playable";
 export const GET = (req: NextRequest, ctx: RouteContext<"/api/playable/[id]/file">) =>
   respond(async () => {
     const { id } = await ctx.params;
-    await requireMediaAccess(req, id);
-    const original = await requireFile(id);
+    const original = await requireMedia(req, id);
     const { id: checked, name } = original;
     const small = req.nextUrl.searchParams.has("small");
     const share = req.nextUrl.searchParams.has("share");

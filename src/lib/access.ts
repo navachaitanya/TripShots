@@ -5,6 +5,7 @@ import { DriveError } from "./drive";
 import { seal, unseal } from "./seal";
 import { deviceName, endSession, setSessionFolder, startSession, resumeSession, type SignInRecord } from "./sessions";
 import { captchaActive, readSettings, ready, type Settings } from "./settings";
+import type { Limit } from "./folder-access";
 import type { Role, Session } from "./types";
 
 const DAY = 86_400;
@@ -80,14 +81,17 @@ export function allowedIn(record: SignInRecord, settings: Settings): boolean {
 
 export const isOpen = (settings: Settings) => !settings.passcode.enabled && !settings.google.enabled;
 
-/** Works out what a visitor may do. Settings are read every time, so changes apply at once. */
-export async function getSession(req: NextRequest): Promise<Session> {
+export const getSession = async (req: NextRequest): Promise<Session> => (await visitorOf(req)).session;
+
+/** Works out what a visitor may do and see. Settings are read every time, so changes apply at once. */
+export async function visitorOf(req: NextRequest): Promise<{ session: Session; limit: Limit }> {
   const settings = await readSettings();
   const roles: Role[] = [];
   let name: string | null = null;
   let email: string | null = null;
   let folder: string | null = null;
   let waiting = false;
+  let limit: Limit = null;
 
   if (isOpen(settings)) roles.push("uploader");
 
@@ -108,7 +112,12 @@ export async function getSession(req: NextRequest): Promise<Session> {
       folder = member.folder ?? null;
       name = folder ?? account.name;
       if (member.role === "pending" || member.role === "blocked") waiting = true;
-      else roles.push(member.role);
+      else {
+        roles.push(member.role);
+        // Also applies when this device knows the passcode.
+        if (member.access === "none") limit = { folders: [], own: null };
+        else if (member.access === "some") limit = { folders: member.folders ?? [], own: folder };
+      }
     }
   }
 
@@ -118,12 +127,14 @@ export async function getSession(req: NextRequest): Promise<Session> {
 
   let role = roles.sort((a, b) => RANK[b] - RANK[a])[0] ?? null;
   if (role === "uploader" && !settings.uploads) role = "viewer";
+  if (role === "admin") limit = null;
 
-  return {
+  const session: Session = {
     role,
     name,
     email,
     folder,
+    limited: Boolean(limit),
     waiting: waiting && !role,
     open: isOpen(settings),
     superadmin: owner,
@@ -132,6 +143,7 @@ export async function getSession(req: NextRequest): Promise<Session> {
     google: settings.google.enabled && ready.google(),
     captchaKey: captchaActive(settings) ? process.env.TURNSTILE_SITE_KEY! : null,
   };
+  return { session, limit };
 }
 
 export async function requireRole(req: NextRequest, needed: Role): Promise<Session> {
@@ -148,10 +160,7 @@ export async function requireRole(req: NextRequest, needed: Role): Promise<Sessi
 /** A link that shows one file without signing in, because a TV has no way to sign in. */
 export const linkTicket = (id: string) => seal("media", { id }, DAY / 2);
 
-export async function requireMediaAccess(req: NextRequest, id: string): Promise<void> {
-  if (unseal<{ id: string }>("media", req.nextUrl.searchParams.get("t"))?.id === id) return;
-  await requireRole(req, "viewer");
-}
+export const hasMediaTicket = (req: NextRequest, id: string) => unseal<{ id: string }>("media", req.nextUrl.searchParams.get("t"))?.id === id;
 
 /** Browsers say where a request comes from. Other sites must not be able to act for a visitor. */
 export function requireSameSite(req: NextRequest) {

@@ -2,6 +2,7 @@ import "server-only";
 import type { NextRequest } from "next/server";
 import { getSession } from "./access";
 import { DriveError, listTrips, requirePlace, type DriveFile } from "./drive";
+import { visibleTrips, type Limit } from "./folder-access";
 import { readSettings } from "./settings";
 import type { Folder, Trip } from "./types";
 
@@ -25,8 +26,9 @@ export async function requireDownload(req: NextRequest, file: DriveFile): Promis
 }
 
 /** The trips with a mark on every folder that is closed, so the page can hide the buttons. */
-export async function markedTrips(): Promise<Trip[]> {
-  const [trips, { noDownloads }] = await Promise.all([listTrips(), readSettings()]);
+export async function markedTrips(limit: Limit = null): Promise<Trip[]> {
+  const [all, { noDownloads }] = await Promise.all([listTrips(), readSettings()]);
+  const trips = visibleTrips(all, limit);
   if (!noDownloads.length) return trips;
   const mark = <T extends Folder>(folder: T): T => (noDownloads.includes(folder.id) ? { ...folder, noDownload: true } : folder);
   return trips.map((trip) => mark({ ...trip, people: trip.people.map(mark) }));

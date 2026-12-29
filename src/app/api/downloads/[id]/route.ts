@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireRole } from "@/lib/access";
 import { closedFolders } from "@/lib/download-rules";
 import { openPart } from "@/lib/downloads";
+import { limitOf } from "@/lib/folder-access";
 import { attachment, respond } from "@/lib/http";
 import { counted } from "@/lib/live";
 import { noteDownload } from "@/lib/social";
@@ -12,7 +13,7 @@ export const GET = (req: NextRequest, ctx: RouteContext<"/api/downloads/[id]">) 
   respond(async () => {
     await requireRole(req, "viewer");
     const { id } = await ctx.params;
-    const { name, entries } = await openPart(id, Number(req.nextUrl.searchParams.get("part") ?? 1), await closedFolders(req));
+    const { name, entries } = await openPart(id, Number(req.nextUrl.searchParams.get("part") ?? 1), await closedFolders(req), await limitOf(req));
     await noteDownload(req, entries.length, entries.length === 1 ? entries[0].path.split("/").pop()! : name, zipSize(entries));
     const stop = new AbortController();
     const pieces = zip(entries, AbortSignal.any([req.signal, stop.signal]));

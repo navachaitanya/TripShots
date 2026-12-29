@@ -9,8 +9,9 @@ import type { AdminStats, AdminView, Session, LiveView, SignedIn, VisitorsView }
 import { PersonalPasscodes, SharedLinks } from "./admin-access";
 import { Downloads } from "./admin-downloads";
 import { Trips } from "./admin-trips";
+import { Accounts } from "./admin-users";
 import { Live, LiveTiles } from "./admin-live";
-import { Accounts, SignedInNow, RightNow, Totals, UploadsByPerson, Visitors } from "./admin-people";
+import { SignedInNow, RightNow, Totals, UploadsByPerson, Visitors } from "./admin-people";
 import { field, messageOf, ROLE_NAMES, send, Toggle, when } from "./admin-parts";
 import { Loader, Logo } from "./brand";
 import { ScrollTop } from "./scroll-top";
@@ -346,7 +347,7 @@ export function Admin() {
 
         {section === "users" && (
           <>
-            <p className="max-w-prose text-muted">People who sign in with Google. {view.google.enabled ? "Decide what each person may do." : "You can add them now. The roles apply once Google sign-in is on."} Link a friend who has already uploaded to their folder, and it is chosen for them when they sign in.</p>
+            <p className="max-w-prose text-muted">People who sign in with Google. {view.google.enabled ? "Decide what each person may do." : "You can add them now. The roles apply once Google sign-in is on."} Changes apply at once.</p>
             <Accounts view={view} superadmin={superadmin} change={change} />
           </>
         )}

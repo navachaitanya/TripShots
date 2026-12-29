@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Dialog } from "radix-ui";
-import { ArrowDown, ArrowUp, CheckSquare, Download, Film, Folder as FolderIcon, FolderPlus, Image as ImageIcon, Images, LayoutGrid, List, LogIn, LogOut, Menu, Play, RefreshCw, Share2, Upload as UploadIcon, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckSquare, ChevronDown, Download, Film, Folder as FolderIcon, FolderPlus, Image as ImageIcon, Images, LayoutGrid, List, LogIn, LogOut, Menu, Play, RefreshCw, Share2, Upload as UploadIcon, X } from "lucide-react";
 import { api, ApiError, formatSize, mediaUrl } from "@/lib/client";
 import { useActivity } from "@/lib/activity";
 import { useEstimate } from "@/lib/estimate";
@@ -160,6 +160,7 @@ export function TripShots() {
   const progress = totals(uploads);
   const canUpload = session.role !== "viewer";
   const startCreating = () => { setMenuOpen(false); setCreating(true); };
+  const createIn = (id: string) => { if (id !== tripId) show(id, null, view); startCreating(); };
   const tripList = (
     <TripList
       trips={trips}
@@ -169,7 +170,7 @@ export function TripShots() {
       // While uploading, a name in the list is the folder to upload to.
       onPick={(t, p) => (view === "upload" && p ? uploadTo(t, p) : show(t, p, p ? "gallery" : view))}
       onAll={(t) => show(t, null, "gallery")}
-      onCreate={canUpload ? startCreating : null}
+      onCreate={canUpload ? createIn : null}
     />
   );
   const views = canUpload ? (["gallery", "upload"] as const) : (["gallery"] as const);
@@ -253,7 +254,7 @@ export function TripShots() {
           <div className="flex justify-end">{desktopAccount}</div>
           <div className="max-w-md pt-10">
             <h1 className="text-3xl font-bold tracking-tight">No trips yet</h1>
-            <p className="mt-2 text-muted">{session.role === "admin" ? "Create the first one on the admin page, under Trips." : "Trips appear here when the owner adds them."}</p>
+            <p className="mt-2 text-muted">{session.role === "admin" ? "Create the first one on the admin page, under Trips." : session.limited ? "You are signed in, but no folder is shared with you yet. Ask the owner, then check again." : "Trips appear here when the owner adds them."}</p>
             <button type="button" onClick={load} className="btn mt-5 bg-forest text-white hover:bg-forest-deep"><RefreshCw size={18} aria-hidden /> Check again</button>
           </div>
           </>
@@ -304,26 +305,37 @@ function Tally({ count, muted = true }: { count: Count | null; muted?: boolean }
   );
 }
 
-type TripListProps = { trips: Trip[]; counts: Counts | null; trip: string | null; current: string | null; onPick: (trip: string, person: string | null) => void; onAll: (trip: string) => void; onCreate: (() => void) | null };
+type TripListProps = { trips: Trip[]; counts: Counts | null; trip: string | null; current: string | null; onPick: (trip: string, person: string | null) => void; onAll: (trip: string) => void; onCreate: ((trip: string) => void) | null };
 
 /** `current` is a person's folder, "all" for everyone's photos, or null when no folder is chosen yet. */
 function TripList({ trips, counts, trip, current, onPick, onAll, onCreate }: TripListProps) {
+  /** Trips that were opened or closed by hand. Otherwise only the current one is open. */
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   return (
     <nav aria-label="Trips">
       <ul className="route grid gap-1">
         {trips.map((t) => {
           const active = t.id === trip;
+          const hasMore = t.people.length > 0 || Boolean(onCreate);
+          const open = hasMore && (toggled[t.id] ?? active);
           return (
             <li key={t.id} className="relative">
-              <button type="button" onClick={() => onPick(t.id, null)} className={`relative flex min-h-11 w-full items-center gap-3 rounded-md px-3.5 py-2 text-left hover:bg-[#ebe4d4] ${active ? "font-semibold text-forest-deep" : ""}`}>
+              <div className="relative flex items-center gap-0.5">
+              <button type="button" onClick={() => { onPick(t.id, null); setToggled({ ...toggled, [t.id]: true }); }} className={`flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-md px-3.5 py-2 text-left hover:bg-[#ebe4d4] ${active ? "font-semibold text-forest-deep" : ""}`}>
                 <span className={`size-4 shrink-0 rounded-full border-[3px] ${active ? "border-forest bg-surface" : "border-[#a9aa92] bg-sand"}`} aria-hidden />
                 <span className="min-w-0 break-words">{t.name}</span>
               </button>
-              {active && (t.people.length > 0 || onCreate) && (
+              {hasMore && (
+                <button type="button" aria-expanded={open} aria-label={`Folders in ${t.name}`} onClick={() => setToggled({ ...toggled, [t.id]: !open })} className="grid size-11 shrink-0 place-items-center rounded-md text-muted hover:bg-[#ebe4d4]">
+                  <ChevronDown size={18} className={`transition-transform motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} aria-hidden />
+                </button>
+              )}
+              </div>
+              {open && (
                 <ul className="mb-2 mt-1 grid gap-0.5 pl-9">
                   {t.people.length > 0 && (
                     <li>
-                      <button type="button" aria-current={current === "all" ? "page" : undefined} onClick={() => onAll(t.id)} className={`flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[15px] ${current === "all" ? "bg-moss font-semibold text-forest-deep" : "hover:bg-[#ebe4d4]"}`}>
+                      <button type="button" aria-current={active && current === "all" ? "page" : undefined} onClick={() => onAll(t.id)} className={`flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[15px] ${active && current === "all" ? "bg-moss font-semibold text-forest-deep" : "hover:bg-[#ebe4d4]"}`}>
                         <Images size={17} className="shrink-0 text-muted" aria-hidden />
                         <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2">All photos and videos <Tally count={counts && inTrip(t, counts)} /></span>
                       </button>
@@ -339,7 +351,7 @@ function TripList({ trips, counts, trip, current, onPick, onAll, onCreate }: Tri
                   ))}
                   {onCreate && (
                     <li>
-                      <button type="button" onClick={onCreate} className="flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[15px] font-semibold text-forest hover:bg-[#ebe4d4]">
+                      <button type="button" onClick={() => onCreate(t.id)} className="flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[15px] font-semibold text-forest hover:bg-[#ebe4d4]">
                         <FolderPlus size={17} className="shrink-0" aria-hidden />
                         Create my folder
                       </button>

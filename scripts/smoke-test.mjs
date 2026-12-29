@@ -475,6 +475,43 @@ try {
   await linkedTo({});
   check("changing the role keeps the linked folder", (await asha("session")).body.folder === person);
   check("only admins can create trips", (await asha("admin/trips", { method: "POST", body: { name: "No" } })).status === 403);
+  {
+    // Folders per person: `mine` in folder-1 is hidden, person-0 in folder-4 is allowed.
+    await linkedTo({ folder: null, access: "some", folders: ["person-0", "does-not-exist"] });
+    check("folders that do not exist are left out", (await owner("admin")).body.members.find((m) => m.email === "asha@example.test").folders.join() === "person-0");
+    const seen = (await asha("folders")).body.trips;
+    check("only chosen folders are listed", seen.length === 1 && seen[0].id === "folder-4" && seen[0].people.map((p) => p.id).join() === "person-0" && (await asha("session")).body.limited, seen);
+    const all = (await owner("items?folder=folder-4&sort=name-asc")).body.items;
+    const hidden = all.find((i) => i.folderId !== "person-0"), shown = all.find((i) => i.folderId === "person-0");
+    const lists = await Promise.all(["items?folder=folder-4", "items?folder=folder-4&sort=name-asc"].map((path) => asha(path)));
+    check("a trip shows only files from the chosen folders, in every order", lists.every((l) => l.body.items.length && l.body.items.every((i) => i.folderId === "person-0")));
+    check("counts leave out hidden folders", Object.keys((await asha("counts")).body.counts).join() === "person-0");
+    const open = (id) => [[`media/${id}?download`], [`preview/${id}`], [`social/${id}`], [`social/${id}`, { method: "POST", body: { view: true } }], [`playable/${id}`, { method: "POST" }], ["downloads", { method: "POST", body: { folderId: "folder-4", ids: [id] } }]];
+    const codes = async (id) => (await Promise.all(open(id).map(([path, init]) => asha(path, init)))).map((r) => r.status);
+    const [no, yes] = [await codes(hidden.id), await codes(shown.id)];
+    check("nothing of a hidden file can be opened", no.every((s) => s === 404), no);
+    check("files in chosen folders can be opened", yes.slice(0, 4).every((s) => s === 200) && yes[5] === 200, yes);
+    check("hidden folders cannot be listed, downloaded or uploaded to", (await Promise.all([asha("items?folder=folder-1"), asha(`items?folder=${mine.id}`), asha("downloads", { method: "POST", body: { folderId: "folder-1" } }), asha("uploads", { method: "POST", body: { folderId: mine.id, name: "a.jpg", size: 5 } }), asha("folders", { method: "POST", body: { tripId: "folder-1", name: "Asha X" } })])).every((r) => r.status === 404));
+    const plan = (await asha("downloads", { method: "POST", body: { folderId: "folder-4" } })).body;
+    check("a ZIP of the trip holds only chosen folders", plan.parts.reduce((n, p) => n + p.files, 0) === Object.values((await owner("counts")).body.counts["person-0"]).reduce((a, b) => a + b), plan);
+    const taken = await asha("folders", { method: "POST", body: { tripId: "folder-4", name: (await owner("folders")).body.trips.find((t) => t.id === "folder-4").people.find((p) => p.id !== "person-0").name } });
+    check("naming a hidden folder does not open it", taken.status === 403 && taken.body.code === "taken", taken.body);
+    const own = await asha("folders", { method: "POST", body: { tripId: "folder-4", name: `Own ${run}` } });
+    check("a folder they create is theirs to use", own.status === 200 && (await asha("uploads", { method: "POST", body: { folderId: own.body.folder.id, name: "a.jpg", size: 5 } })).status === 200, own.body);
+    const started = (await asha("uploads", { method: "POST", body: { folderId: "person-0", name: `late ${run}.jpg`, size: 5 } })).body;
+    await linkedTo({ access: "none" });
+    const none = await asha("folders");
+    check("without folders they are in, but see nothing", none.status === 200 && none.body.trips.length === 0 && (await asha(`preview/${shown.id}`)).status === 404 && (await asha(`downloads/${plan.id}?part=1`)).status === 404);
+    check("an upload stops when its folder is taken away", (await asha("uploads", { headers: { "x-upload-ticket": started.ticket } })).status === 404);
+    await linkedTo({ access: "some", folders: ["folder-4", "person-0"] });
+    check("a whole trip covers its folders", (await owner("admin")).body.members.find((m) => m.email === "asha@example.test").folders.join() === "folder-4" && (await asha("items?folder=folder-4&sort=name-asc")).body.items.length === all.length);
+    await linkedTo({ folder: person, folders: [] });
+    check("the linked folder is always one of the chosen ones", (await asha("folders")).body.trips.every((t) => t.people.every((p) => p.name === person)) && (await asha(`items?folder=${mine.id}`)).status === 200);
+    await owner("admin/members", { method: "PUT", body: { email: "asha@example.test", role: "admin" } });
+    check("admins are not limited", (await asha("folders")).body.trips.length > 1);
+    check("a wrong kind of access is refused", (await linkedTo({ access: "most" })).status === 400);
+    await linkedTo({ access: "all" });
+  }
   await linkedTo({ folder: null });
   check("the link to a folder can be removed", (await asha("session")).body.folder === null && (await asha("session")).body.name === "Asha");
   await role("admin");

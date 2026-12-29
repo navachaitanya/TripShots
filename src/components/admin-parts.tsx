@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Switch } from "radix-ui";
+import { ChevronRight } from "lucide-react";
 import { ApiError, api, formatDay, formatTime } from "@/lib/client";
 import type { AdminView, MemberRole } from "@/lib/types";
 
@@ -30,3 +31,32 @@ export function Toggle({ on, disabled = false, onChange, label, labelledBy }: To
 }
 
 export type Change = (run: () => Promise<Partial<AdminView>>) => Promise<boolean>;
+
+/** Buttons of which exactly one is on. */
+export function Options<T extends string>({ label, value, options, onChange, className = "" }: { label: string; value: T; options: (readonly [T, string])[]; onChange: (value: T) => void; className?: string }) {
+  return (
+    <div role="group" aria-label={label} className={`flex flex-wrap gap-1.5 ${className}`}>
+      {options.map(([key, name]) => (
+        <button key={key} type="button" aria-pressed={key === value} onClick={() => key !== value && onChange(key)} className={`min-h-11 max-w-full break-words rounded-md border px-3.5 py-1.5 text-[15px] font-semibold ${key === value ? "border-forest bg-forest text-white" : "border-line bg-white text-ink hover:bg-moss"}`}>{name}</button>
+      ))}
+    </div>
+  );
+}
+
+/** A row that opens and closes. `action` stays visible and is not part of the button. */
+export function Collapsible({ title, note, action, startOpen = false, children }: { title: string; note?: string; action?: React.ReactNode; startOpen?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(startOpen);
+  const id = useId();
+  return (
+    <div>
+      <div className="flex items-center gap-3 pr-4">
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex min-h-14 min-w-0 flex-1 items-center gap-2.5 rounded-md px-4 py-2 text-left hover:bg-moss">
+          <ChevronRight size={18} className={`shrink-0 text-muted transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`} aria-hidden />
+          <span className="min-w-0"><span className="block break-words font-semibold">{title}</span>{note && <span className="block break-words text-sm text-muted">{note}</span>}</span>
+        </button>
+        {action}
+      </div>
+      <div id={id} hidden={!open}>{open && children}</div>
+    </div>
+  );
+}

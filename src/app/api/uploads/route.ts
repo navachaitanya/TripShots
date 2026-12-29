@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { noteFolder, requireRole, requireSameSite } from "@/lib/access";
-import { createUploadSession, DriveError, placeUpload, putChunk, requirePlace } from "@/lib/drive";
+import { createUploadSession, DriveError, placeUpload, putChunk } from "@/lib/drive";
+import { requireVisiblePlace } from "@/lib/folder-access";
 import { json, respond } from "@/lib/http";
 import { noteSending } from "@/lib/live";
 import { mediaType } from "@/lib/media-types";
@@ -9,7 +10,7 @@ import { seal, unseal } from "@/lib/seal";
 import { noteUpload } from "@/lib/social";
 
 /** Tickets from before the live page have no name and folder. */
-type Ticket = { uri: string; size: number; name?: string; folder?: string };
+type Ticket = { uri: string; size: number; name?: string; folder?: string; folderId?: string };
 const WEEK = 7 * 86_400;
 
 const MAX_CHUNK = 16 * 1024 * 1024;
@@ -20,6 +21,8 @@ async function openTicket(req: NextRequest): Promise<Ticket> {
   await requireRole(req, "uploader");
   const ticket = unseal<Ticket>("upload", req.headers.get(TICKET));
   if (!ticket) throw new DriveError(410, "session_expired", "The upload session is not valid.");
+  // The folder can be taken away from someone while they upload.
+  if (ticket.folderId) await requireVisiblePlace(req, ticket.folderId);
   return ticket;
 }
 
@@ -42,7 +45,7 @@ export const POST = (req: NextRequest) =>
     if (!Number.isSafeInteger(size) || size <= 0) throw bad("This file is empty.", "bad_file");
     const type = mediaType(name, String(body.type ?? ""));
     if (!type) throw bad("Only photos and videos can be added.", "bad_file");
-    const { person: folder } = await requirePlace(String(body.folderId ?? ""));
+    const { person: folder } = await requireVisiblePlace(req, String(body.folderId ?? ""));
     if (!folder) throw bad("Choose or create your folder first.");
 
     await noteFolder(req, folder.name);
@@ -57,7 +60,7 @@ export const POST = (req: NextRequest) =>
     const modified = Number(body.lastModified);
     const lastModified = modified > 0 && modified <= 8.64e15 ? modified : null;
     const uri = await createUploadSession({ folderId: folder.id, name: place.name, originalName: name, size, type, uploader: shorten(folder.name), lastModified });
-    const ticket: Ticket = { uri, size, name: place.name, folder: folder.name };
+    const ticket: Ticket = { uri, size, name: place.name, folder: folder.name, folderId: folder.id };
     noteSending(req, ticket, 0);
     return json({ ticket: seal("upload", ticket, WEEK), name: place.name });
   });

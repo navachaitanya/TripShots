@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { MapPinPlus } from "lucide-react";
+import { Folder as FolderIcon, MapPinPlus } from "lucide-react";
 import { api } from "@/lib/client";
 import type { Trip } from "@/lib/types";
-import { count, field, messageOf, send } from "./admin-parts";
+import { Collapsible, count, field, messageOf, send } from "./admin-parts";
 import { Loader } from "./brand";
 
 /** Creates trips, and lists the ones that are there. */
@@ -52,12 +52,20 @@ export function Trips({ attempt }: { attempt: (run: () => Promise<void>) => Prom
       ) : !trips ? <div className="grid justify-center py-12"><Loader label="Finding the trips" /></div> : !trips.length ? <p className="mt-4 text-muted">There are no trips yet.</p> : (
         <ul className="mt-4 divide-y divide-line rounded-lg border border-line bg-surface">
           {trips.map((trip) => (
-            <li key={trip.id} className="flex items-center justify-between gap-4 px-5 py-2.5">
-              <div className="min-w-0">
-                <p className="break-words font-medium">{trip.name}</p>
-                <p className="text-sm text-muted">{trip.people.length ? count(trip.people.length, "folder") : "No folders yet"}</p>
-              </div>
-              <Link href={`/?trip=${encodeURIComponent(trip.id)}`} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2.5 font-semibold text-forest hover:bg-moss" aria-label={`Open ${trip.name}`}>Open</Link>
+            <li key={trip.id}>
+              <Collapsible
+                title={trip.name}
+                note={trip.people.length ? count(trip.people.length, "folder") : "No folders yet"}
+                action={<Link href={`/?trip=${encodeURIComponent(trip.id)}`} className="inline-flex min-h-11 shrink-0 items-center rounded-md px-2.5 font-semibold text-forest hover:bg-moss" aria-label={`Open ${trip.name}`}>Open</Link>}
+              >
+                {trip.people.length ? (
+                  <ul className="pb-3">
+                    {trip.people.map((p) => (
+                      <li key={p.id}><Link href={`/?${new URLSearchParams({ trip: trip.id, person: p.id })}`} className="flex min-h-11 items-center gap-2.5 py-1.5 pl-11 pr-4 hover:bg-moss"><FolderIcon size={17} className="shrink-0 text-muted" aria-hidden /><span className="min-w-0 break-words">{p.name}</span></Link></li>
+                    ))}
+                  </ul>
+                ) : <p className="pb-4 pl-11 pr-4 text-sm text-muted">Friends create their folder when they upload.</p>}
+              </Collapsible>
             </li>
           ))}
         </ul>

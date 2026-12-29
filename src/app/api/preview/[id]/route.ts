@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
-import { requireMediaAccess } from "@/lib/access";
 import { requireDownload } from "@/lib/download-rules";
-import { fetchThumbnail, requireFile } from "@/lib/drive";
+import { fetchThumbnail } from "@/lib/drive";
+import { requireMedia } from "@/lib/folder-access";
 import { respond } from "@/lib/http";
 import { noteDownload } from "@/lib/social";
 
@@ -11,8 +11,7 @@ const WIDTHS = [480, 1280, 2048];
 export const GET = (req: NextRequest, ctx: RouteContext<"/api/preview/[id]">) =>
   respond(async () => {
     const { id } = await ctx.params;
-    await requireMediaAccess(req, id);
-    const file = await requireFile(id);
+    const file = await requireMedia(req, id);
     const share = req.nextUrl.searchParams.has("share");
     if (share) await requireDownload(req, file);
     const wanted = Number(req.nextUrl.searchParams.get("w"));

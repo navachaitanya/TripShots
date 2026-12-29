@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requireRole, requireSameSite } from "@/lib/access";
-import { requireFile, requirePlace } from "@/lib/drive";
+import { requireVisibleFile, requireVisiblePlace } from "@/lib/folder-access";
 import { json, respond } from "@/lib/http";
 import { reportActivity } from "@/lib/social";
 
@@ -10,10 +10,10 @@ export const POST = (req: NextRequest) =>
     requireSameSite(req);
     const session = await requireRole(req, "viewer");
     const body = await req.json().catch(() => null);
-    const folder = body?.folderId ? await requirePlace(String(body.folderId)).catch(() => null) : null;
+    const folder = body?.folderId ? await requireVisiblePlace(req, String(body.folderId)).catch(() => null) : null;
     const number = (value: unknown, max: number) => Math.min(max, Math.max(0, Math.trunc(Number(value)) || 0));
     const left = number(body?.left, 100_000);
-    const open = typeof body?.item === "string" ? await requireFile(body.item).catch(() => null) : null;
+    const open = typeof body?.item === "string" ? await requireVisibleFile(req, body.item).catch(() => null) : null;
     await reportActivity(req, {
       account: session.name,
       folder: folder?.person?.name ?? null,

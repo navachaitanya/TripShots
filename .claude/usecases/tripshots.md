@@ -56,7 +56,12 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
   switch is on, with or without a shared passcode.
 - Trips (2026-12-29): admins create trips at Admin > Trips. Renaming and removing stays in Google Drive.
 - Google users and folders (2026-12-29): an admin can link a Google account to an existing folder name (all trips). It is then
-  the preselected upload folder and the name shown. It does not limit where someone may upload.
+  the preselected upload folder and the name shown.
+- Folder access per Google user (2026-12-29): all folders, chosen ones (whole trips or single folders, plus the linked one) or
+  none. The server enforces it for lists, counts, media, ZIP files, reactions and uploads; hidden folders answer 404. A folder
+  that a limited person creates is added to their choice. Admins see everything. Signed TV links stay valid for 12 hours.
+- Users page (2026-12-29): approve buttons, toggle buttons instead of drop-downs, a question before admin, block, removal and
+  hiding all folders, and a message after every change. Trips can be collapsed in the sidebar and on the admin pages.
 - Security check (2026-12-29): Turnstile runs on every sign-in (passcodes, Google, superadmin) when its switch is on. The switch
   needs one successful check in the admin panel first. Emptying TURNSTILE_SITE_KEY on the server turns it off.
 - Zoom in the viewer (2026-12-28): scroll wheel, trackpad, pinch, double tap, buttons and + - 0 keys, up to 8x, drag to move.

@@ -111,6 +111,20 @@ export type Role = "viewer" | "uploader" | "admin";
 export type PasscodeRole = "viewer" | "uploader";
 export type NewAccountRole = "pending" | "viewer" | "uploader";
 export type MemberRole = Role | "pending" | "blocked";
+/** Every folder, only the chosen ones, or none */
+export type FolderAccess = "all" | "some" | "none";
+export type Member = {
+  email: string;
+  name: string;
+  role: MemberRole;
+  lastSignIn: string | null;
+  /** Name of the folders this person uploads to, once an admin has linked it */
+  folder?: string | null;
+  /** Left out means all */
+  access?: FolderAccess;
+  /** Ids of whole trips and of single folders, for "some" */
+  folders?: string[];
+};
 
 /** What the page needs to know about the visitor. */
 export type Session = {
@@ -120,6 +134,8 @@ export type Session = {
   email: string | null;
   /** Name of the folder an admin linked to this Google account */
   folder: string | null;
+  /** An admin chose which folders this person can see */
+  limited: boolean;
   /** Signed in with Google, but not allowed in by an admin yet */
   waiting: boolean;
   open: boolean;
@@ -136,7 +152,7 @@ export type AdminView = {
   passcode: { enabled: boolean; isSet: boolean; role: PasscodeRole };
   captcha: { enabled: boolean; ready: boolean; siteKey: string | null };
   google: { enabled: boolean; ready: boolean; newAccounts: NewAccountRole; redirectUri: string | null };
-  members: { email: string; name: string; role: MemberRole; lastSignIn: string | null; folder?: string | null }[];
+  members: Member[];
   /** People with their own passcode */
   people: { id: string; name: string; role: PasscodeRole; createdAt: string; lastSignIn: string | null }[];
 };

@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { requireRole } from "@/lib/access";
 import { listStoredFiles } from "@/lib/drive";
+import { foldersIn, limitOf, visibleTrips } from "@/lib/folder-access";
 import { json, respond } from "@/lib/http";
 import type { Counts } from "@/lib/types";
 
@@ -9,7 +10,10 @@ export const GET = (req: NextRequest) =>
   respond(async () => {
     await requireRole(req, "viewer");
     const counts: Counts = {};
-    for (const { folderId, video } of (await listStoredFiles(false)).files) {
+    const [{ trips, files }, limit] = await Promise.all([listStoredFiles(false), limitOf(req)]);
+    const visible = limit && new Set(visibleTrips(trips, limit).flatMap((trip) => foldersIn({ trip, person: null }, limit)));
+    for (const { folderId, video } of files) {
+      if (visible && !visible.has(folderId)) continue;
       const folder = (counts[folderId] ??= { photos: 0, videos: 0 });
       folder[video ? "videos" : "photos"]++;
     }

@@ -135,6 +135,7 @@ async function subfolders(parents: string[]): Promise<DriveFile[]> {
 
 const inParents = (ids: string[]) => ids.map((id) => `${quote(id)} in parents`).join(" or ");
 const byName = (a: Folder, b: Folder) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+export const sameName = (a: string, b: string) => byName({ id: "", name: a }, { id: "", name: b }) === 0;
 
 export async function listTrips(maxAgeMs = 20_000): Promise<Trip[]> {
   assertConfigured();
@@ -157,7 +158,7 @@ export async function listTrips(maxAgeMs = 20_000): Promise<Trip[]> {
   return trips;
 }
 
-type Place = { trip: Trip; person: Folder | null };
+export type Place = { trip: Trip; person: Folder | null };
 
 function findPlace(trips: Trip[], id: string): Place | null {
   for (const trip of trips) {
@@ -178,20 +179,20 @@ export async function requirePlace(id: string): Promise<Place> {
 let creating: Promise<unknown> = Promise.resolve();
 
 /** Creates a person's folder in a trip, or returns the one that already has that name. */
-export function createPerson(tripId: string, name: string): Promise<Folder> {
+export function createPerson(tripId: string, name: string): Promise<{ folder: Folder; created: boolean }> {
   // One at a time, because Drive itself allows two folders with the same name.
   const result = creating.then(async () => {
     const { trip, person } = await requirePlace(tripId);
     if (person) throw new DriveError(400, "bad_request", "Folders can only be created inside a trip.");
     const fresh = (await listTrips(0)).find((t) => t.id === trip.id) ?? trip;
-    const same = fresh.people.find((p) => byName(p, { id: "", name }) === 0);
-    if (same) return same;
+    const same = fresh.people.find((p) => sameName(p.name, name));
+    if (same) return { folder: same, created: false };
     if (fresh.people.length >= MAX_PEOPLE) throw new DriveError(400, "too_many", "This trip has too many folders. Ask the owner to add yours.");
     const folder = await createFolder(name, trip.id);
     justCreated.set(folder.id, { at: Date.now(), tripId: trip.id, folder });
     fresh.people.push(folder);
     fresh.people.sort(byName);
-    return folder;
+    return { folder, created: true };
   });
   creating = result.catch(() => {});
   return result;
@@ -211,7 +212,7 @@ async function createFolder(name: string, parent: string): Promise<Folder> {
 export function createTrip(name: string): Promise<Trip> {
   const result = creating.then(async () => {
     const trips = await listTrips(0);
-    if (trips.some((t) => byName(t, { id: "", name }) === 0)) throw new DriveError(400, "exists", "There is already a trip with this name.");
+    if (trips.some((t) => sameName(t.name, name))) throw new DriveError(400, "exists", "There is already a trip with this name.");
     if (trips.length >= MAX_TRIPS) throw new DriveError(400, "too_many", "There are too many trips.");
     const folder = await createFolder(name, rootFolderId());
     justCreated.set(folder.id, { at: Date.now(), tripId: null, folder });
@@ -251,10 +252,7 @@ export function toItem(file: DriveFile): Item {
   };
 }
 
-export async function listItems(folderId: string, pageToken: string | null): Promise<ItemPage> {
-  const { trip, person } = await requirePlace(folderId);
-  // A trip shows everything in it: the folders of all people, and files placed in the trip folder itself.
-  const parents = person ? [person.id] : [trip.id, ...trip.people.map((p) => p.id)];
+export async function listItems(parents: string[], pageToken: string | null): Promise<ItemPage> {
   const page = await list({
     q: `(${inParents(parents)}) and trashed = false and (mimeType contains 'image/' or mimeType contains 'video/')`,
     fields: `nextPageToken,files(${FILE_FIELDS})`,
@@ -279,14 +277,14 @@ function takenAt(file: DriveFile, zone: number): string {
 }
 
 /** Everything in a folder in the wanted order, one page at a time. Drive itself cannot sort like this. */
-export async function listSorted(folderId: string, sort: Sort, after: string | null, zone: number): Promise<ItemPage> {
-  const { trip, person } = await requirePlace(folderId);
-  let cached = sortedCache.get(folderId);
+export async function listSorted(parents: string[], sort: Sort, after: string | null, zone: number): Promise<ItemPage> {
+  const key = parents.join();
+  let cached = sortedCache.get(key);
   if (!cached || Date.now() - cached.at > SORTED_MS) {
-    cached = { at: Date.now(), files: listFolderFiles(person ? [person.id] : [trip.id, ...trip.people.map((p) => p.id)], `${FILE_FIELDS},imageMediaMetadata/time`) };
-    for (const [key, { at }] of sortedCache) if (Date.now() - at > SORTED_MS) sortedCache.delete(key);
-    sortedCache.set(folderId, cached);
-    cached.files.catch(() => sortedCache.delete(folderId));
+    cached = { at: Date.now(), files: listFolderFiles(parents, `${FILE_FIELDS},imageMediaMetadata/time`) };
+    for (const [old, { at }] of sortedCache) if (Date.now() - at > SORTED_MS) sortedCache.delete(old);
+    sortedCache.set(key, cached);
+    cached.files.catch(() => sortedCache.delete(key));
   }
   const files = await cached.files;
 

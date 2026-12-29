@@ -4,10 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { DriveError } from "./drive";
 import { DATA_DIR, writeData } from "./store";
-import type { AdminView, MemberRole, NewAccountRole, PasscodeRole } from "./types";
-
-/** `folder` is the name of the folders this person uploads to, once an admin has linked it. */
-export type Member = { email: string; name: string; role: MemberRole; lastSignIn: string | null; folder?: string | null };
+import type { AdminView, Member, NewAccountRole, PasscodeRole } from "./types";
 
 /** Someone with a passcode of their own. A new passcode changes the hash, which ends the old logins. */
 export type PasscodePerson = { id: string; name: string; role: PasscodeRole; hash: string; createdAt: string; lastSignIn: string | null };
