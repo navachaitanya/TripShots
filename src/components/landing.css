@@ -49,6 +49,51 @@ html:has(.landing) { background: #111814; }
 .print figcaption { padding: 0.45rem 0.125rem 0.55rem; font-size: 0.8125rem; font-weight: 600; text-align: center; line-height: 1.2; }
 @media (min-width: 60rem) { .print { width: clamp(11rem, 36svh, 20rem); max-width: 24vw; padding: 0.75rem 0.75rem 0; margin: 0 0.75rem; } .print figcaption { font-size: 1rem; padding: 0.7rem 0 0.8rem; } }
 
+/* ---- Buttons with a small trip inside ---- */
+.trip-btn { position: relative; display: inline-flex; align-items: center; gap: 0.9rem; min-height: 4.25rem; padding: 0.5rem 1.5rem 0.5rem 0.5rem; border-radius: 1.125rem; font-weight: 700; font-size: 1.1875rem; white-space: nowrap; box-shadow: 0 12px 30px rgb(0 0 0 / 0.28); transition: transform 0.45s var(--ease), background-color 0.2s, box-shadow 0.45s; }
+.trip-btn:hover { transform: translateY(-0.25rem); box-shadow: 0 20px 40px rgb(0 0 0 / 0.38); }
+.trip-btn:active { transform: scale(0.97); transition-duration: 0.1s; }
+.trip-btn:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.trip-scene { width: 5.1rem; height: 3.25rem; flex-shrink: 0; border-radius: 0.7rem; }
+.trip-arrow { transition: transform 0.45s var(--ease); }
+.trip-btn:hover .trip-arrow { transform: translateX(0.35rem); }
+.far-hills { animation: hills 14s linear infinite; }
+.near-hills { animation: hills 6s linear infinite; }
+.road-line { animation: road 0.5s linear infinite; }
+.jeep-drive { animation: drive 7s ease-in-out infinite; }
+.bounce { animation: bounce 0.42s ease-in-out infinite alternate; }
+.wheel { transform-box: fill-box; transform-origin: center; animation: spin 0.6s linear infinite; }
+.print-out { animation: print-out 4.5s var(--ease) infinite; }
+.flash { transform-box: fill-box; transform-origin: center; animation: flash 4.5s ease-out infinite; }
+@media (max-width: 26rem) { .trip-btn { width: 100%; } .trip-arrow { margin-left: auto; } }
+
+/* ---- Sileru: the stops slide past along the river ---- */
+.river { background: linear-gradient(#14271d, #1b3a2b); }
+.has-motion .river { height: calc(100svh + var(--run, 0px)); }
+.river-view { min-height: 100svh; display: flex; flex-direction: column; justify-content: center; gap: clamp(1.25rem, 4svh, 2.75rem); padding: 2.5rem 0; }
+.has-motion .river-view { position: sticky; top: 0; height: 100svh; overflow: hidden; }
+.river-window { overflow-x: auto; }
+.has-motion .river-window { overflow: visible; }
+.river-row { position: relative; display: flex; gap: clamp(1rem, 2.4vw, 2.25rem); width: max-content; padding: 0 clamp(1.25rem, 4vw, 3rem); }
+.has-motion .river-row { transform: translateX(calc(var(--p, 0) * var(--run, 0px) * -1)); will-change: transform; }
+.river-stop { width: min(72vw, 26rem); }
+.river-card { position: relative; height: clamp(13rem, 46svh, 30rem); overflow: hidden; border-radius: 16px; background: #23392d; }
+.river-stop:nth-child(even) .river-card { border-radius: 16px 16px 16px 4rem; }
+.river-stop:nth-child(odd) .river-card { border-radius: 4rem 16px 16px 16px; }
+.river-buoy { position: relative; z-index: 1; display: block; width: 1.125rem; height: 1.125rem; margin: 1.25rem 0 1.25rem 0.25rem; border: 4px solid #c98a3a; border-radius: 50%; background: #fffdf8; animation: float 2.6s ease-in-out infinite alternate; }
+.river-stop:nth-child(even) .river-buoy { animation-delay: -1.3s; }
+.river-water { position: absolute; left: 0; right: 0; top: calc(clamp(13rem, 46svh, 30rem) + 1.1875rem); height: 1.25rem; overflow: hidden; pointer-events: none; }
+.river-water svg { width: 200%; height: 100%; animation: wave 38s linear infinite reverse; }
+.river-water path { fill: none; stroke: #8fb8a3; stroke-width: 3; }
+
+/* Drawn scenes */
+.flow { animation: flow 1s linear infinite; }
+.glint { animation: glint 3s ease-in-out infinite alternate; }
+.foam { transform-box: fill-box; transform-origin: center; animation: foam 1.6s ease-in-out infinite alternate; }
+.ripple { transform-box: fill-box; transform-origin: center; animation: ripple 3.6s linear infinite; }
+.sway { animation: sway 4s ease-in-out infinite alternate; }
+.cross-bridge { animation: cross-bridge 9s linear infinite; }
+
 /* ---- Hills: the route draws itself between the stops ---- */
 .slow { transform: scale(1.18) translateY(calc((var(--p, 0.5) - 0.5) * -12%)); }
 .hill-route { position: absolute; inset: 0 auto 0 0; width: 2px; height: 100%; overflow: visible; clip-path: inset(0 -12rem calc((1 - clamp(0, var(--p, 1) * 1.5 - 0.2, 1)) * 100%)); }
@@ -100,6 +145,20 @@ html:has(.landing) { background: #111814; }
 @keyframes cross { from { transform: translate(-14vw, 5vh); } to { transform: translate(112vw, -7vh); } }
 @keyframes flap { to { transform: scaleY(0.35); } }
 @keyframes mist { from { transform: translateX(-9%); } to { transform: translateX(11%); } }
+@keyframes hills { to { transform: translateX(-88px); } }
+@keyframes road { to { transform: translateX(-16px); } }
+@keyframes drive { 0%, 58% { transform: none; } 66% { transform: translateX(-5px); } 78% { transform: translateX(90px); } 78.01% { transform: translateX(-70px); } 94%, 100% { transform: none; } }
+@keyframes bounce { to { transform: translateY(-1.2px); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes print-out { 0%, 18% { transform: translateY(-22px); } 48%, 84% { transform: none; opacity: 1; } 94% { transform: translateY(26px) rotate(8deg); opacity: 0; } 94.01%, 100% { transform: translateY(-22px); opacity: 0; } }
+@keyframes flash { 0%, 8% { transform: scale(1); opacity: 1; } 13% { transform: scale(9); opacity: 0.95; } 24%, 100% { transform: scale(1); opacity: 0.6; } }
+@keyframes float { from { transform: translateY(-0.15rem); } to { transform: translateY(0.2rem); } }
+@keyframes flow { to { stroke-dashoffset: -88; } }
+@keyframes glint { to { transform: translateX(18px); } }
+@keyframes foam { to { transform: translateY(-3px) scaleY(1.15); } }
+@keyframes ripple { from { transform: scale(0.6); opacity: 0.9; } to { transform: scale(2); opacity: 0; } }
+@keyframes sway { from { transform: rotate(-1.5deg); } to { transform: rotate(1.5deg); } }
+@keyframes cross-bridge { from { transform: translateX(-70px); } to { transform: translateX(430px); } }
 @keyframes wave { to { transform: translateX(-50%); } }
 
 @media (prefers-reduced-motion: no-preference) { html:has(.landing) { scroll-behavior: smooth; } }

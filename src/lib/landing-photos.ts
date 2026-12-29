@@ -19,6 +19,10 @@ import pangongSmall from "@/landing/pangong-small.webp";
 import dal from "@/landing/dal.webp";
 import dalSmall from "@/landing/dal-small.webp";
 import kodaikanal from "@/landing/kodaikanal.webp";
+import donkarayiSmall from "@/landing/donkarayi-small.webp";
+import canalSmall from "@/landing/canal-small.webp";
+import powerhouseSmall from "@/landing/powerhouse-small.webp";
+import mothugudemSmall from "@/landing/mothugudem-small.webp";
 import kodaikanalSmall from "@/landing/kodaikanal-small.webp";
 
 /** Photos from Wikimedia Commons, resized. Their licences require the names and links in `CREDITS` to stay on the page. */
@@ -37,6 +41,10 @@ export const PHOTOS = {
   pangong: { small: pangongSmall, large: pangong, alt: "Clear blue water of Pangong Lake below bare mountains" },
   dal: { small: dalSmall, large: dal, alt: "Char Chinar island on Dal Lake" },
   kodaikanal: { small: kodaikanalSmall, large: kodaikanal, alt: "A wooden boat on Kodaikanal Lake" },
+  donkarayi: { small: donkarayiSmall, alt: "Water rushing down the wall of Donkarayi Dam" },
+  canal: { small: canalSmall, alt: "Green water in the power canal at Donkarayi" },
+  powerhouse: { small: powerhouseSmall, alt: "The power house at Mothugudem below a forested hill" },
+  mothugudem: { small: mothugudemSmall, alt: "The road to Mothugudem under tall trees" },
 } satisfies Record<string, Photo>;
 
 export const CREDITS: { title: string; by: string; licence: string; licenceUrl: string; page: string }[] = [
@@ -52,4 +60,8 @@ export const CREDITS: { title: string; by: string; licence: string; licenceUrl: 
   {"title": "Clairvoyant (4109608716)", "by": "Alosh Bennett", "licence": "CC BY 2.0", "licenceUrl": "https://creativecommons.org/licenses/by/2.0", "page": "https://commons.wikimedia.org/wiki/File:Clairvoyant_(4109608716).jpg"},
   {"title": "Char Chinar (viewed from Lake)", "by": "Prateek", "licence": "CC BY-SA 4.0", "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0", "page": "https://commons.wikimedia.org/wiki/File:Char_Chinar_(viewed_from_Lake).jpg"},
   {"title": "Boat in Kodaikanal lake", "by": "Thamizhpparithi Maari", "licence": "CC BY-SA 4.0", "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0", "page": "https://commons.wikimedia.org/wiki/File:Boat_in_Kodaikanal_lake.jpg"},
+  {"title": "Donkarayi", "by": "Kdhanraj2610", "licence": "CC0", "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en", "page": "https://commons.wikimedia.org/wiki/File:Donkarayi.jpg"},
+  {"title": "Donkarayi Power Canal House", "by": "Kdhanraj2610", "licence": "CC0", "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en", "page": "https://commons.wikimedia.org/wiki/File:Donkarayi_Power_Canal_House.jpg"},
+  {"title": "Mothugudem Power Plant.. (By Krishna Prasad) - panoramio", "by": "Krishna Prasad", "licence": "CC BY 3.0", "licenceUrl": "https://creativecommons.org/licenses/by/3.0", "page": "https://commons.wikimedia.org/wiki/File:Mothugudem_Power_Plant.._(By_Krishna_Prasad)_-_panoramio.jpg"},
+  {"title": "Mothugudem road near Chintoor", "by": "cbandi", "licence": "CC BY 2.0", "licenceUrl": "https://creativecommons.org/licenses/by/2.0", "page": "https://commons.wikimedia.org/wiki/File:Mothugudem_road_near_Chintoor.jpg"},
 ];

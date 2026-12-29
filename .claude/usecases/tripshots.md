@@ -60,6 +60,8 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
 - Landing page (2026-12-29): the plain address shows it; any query (`?trip=`, `?view=gallery`) opens the photos, so shared
   links skip it. Photos in `src/landing` are from Wikimedia Commons (approved by the owner); their licences need the credits
   in `src/lib/landing-photos.ts` to stay on the page. To use own photos, replace the files and remove their credit.
+  Polluru Dam, Polluru Waterfalls and Pushpa Bridge are drawings (`landing-scenes.tsx`) until the owner gives photos;
+  Mothugudem Lake shows the road there. No free photos of these four were found.
 - Size (2026-12-29): everything is in rem and compact, as the owner asked (smaller and crisp, not larger): the root is
   15 px on phones, 14 px on computers, 16 px from 2560 px and 19 px from 3520 px. The sidebar starts at 60rem and the
   gallery fits as many tiles as the screen allows. Gallery tiles load 480, 800 or 1280 px previews, depending on the screen.

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowDown, ArrowRight, Pause, Play } from "lucide-react";
 import { CREDITS, PHOTOS, type Photo } from "@/lib/landing-photos";
 import { Logo } from "./brand";
+import { BridgeScene, CameraScene, DamScene, FallsScene, JeepScene } from "./landing-scenes";
 import "./landing.css";
 
 const PHOTOS_LINK = "/?view=gallery";
@@ -16,6 +17,17 @@ const SLIDES = [
   { photo: PHOTOS.munnar, name: "Munnar", place: "Kerala" },
   { photo: PHOTOS.lambasingi, name: "Lambasingi", place: "Andhra Pradesh" },
   { photo: PHOTOS.pangong, name: "Pangong Lake", place: "Ladakh" },
+];
+
+/** Along the Sileru. Places without a free photo have a drawing, marked as one. */
+const RIVER: { name: string; text: string; photo?: Photo; Scene?: () => React.ReactNode }[] = [
+  { name: "Sileru", photo: PHOTOS.canal, text: "Green water between forest banks, here in the canal at Donkarayi." },
+  { name: "Donkarayi Dam", photo: PHOTOS.donkarayi, text: "The gates open, and the river thunders down the wall." },
+  { name: "Sileru Power House", photo: PHOTOS.powerhouse, text: "Pipes carry the water down the hill to the turbines at Mothugudem." },
+  { name: "Mothugudem Lake", photo: PHOTOS.mothugudem, text: "Tall trees close over the road that takes you there." },
+  { name: "Polluru Dam", Scene: DamScene, text: "Still water on one side, a long drop on the other." },
+  { name: "Polluru Waterfalls", Scene: FallsScene, text: "You walk through the forest until you hear it." },
+  { name: "Pushpa Bridge", Scene: BridgeScene, text: "Stop the car. Everyone wants a photo here." },
 ];
 
 const HILLS = [
@@ -50,6 +62,11 @@ function useScrollMotion() {
     page.querySelectorAll("[data-reveal]").forEach((el) => seen.observe(el));
     page.classList.add("has-motion");
 
+    // Rows that slide sideways get the distance they have to travel.
+    const measure = () => page.querySelectorAll<HTMLElement>("[data-run]").forEach((row) => {
+      row.closest<HTMLElement>("[data-scroll]")!.style.setProperty("--run", `${Math.max(0, row.scrollWidth - row.parentElement!.clientWidth)}px`);
+    });
+    measure();
     const moving = [...page.querySelectorAll<HTMLElement>("[data-scroll]")];
     let frame = 0;
     const update = () => {
@@ -64,15 +81,16 @@ function useScrollMotion() {
         el.style.setProperty("--p", Math.min(1, Math.max(0, p)).toFixed(4));
       });
     };
+    const resize = () => { measure(); ask(); };
     const ask = () => { frame ||= requestAnimationFrame(update); };
     update();
     addEventListener("scroll", ask, { passive: true });
-    addEventListener("resize", ask);
+    addEventListener("resize", resize);
     return () => {
       seen.disconnect();
       cancelAnimationFrame(frame);
       removeEventListener("scroll", ask);
-      removeEventListener("resize", ask);
+      removeEventListener("resize", resize);
     };
   }, []);
   return root;
@@ -104,6 +122,7 @@ export function Landing() {
       <Hero />
       <main>
         <Forest />
+        <River />
         <Hills />
         <Lakes />
         <Steps />
@@ -146,7 +165,7 @@ function Hero() {
       <div className="flex items-center justify-between gap-4 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] md:px-12 md:pt-7">
         <Logo />
         <nav aria-label="On this page" className="flex items-center gap-1 font-semibold">
-          {[["#forest", "Forest"], ["#hills", "Hills"], ["#lakes", "Lakes"]].map(([to, name]) => <a key={to} href={to} className="hidden min-h-11 items-center rounded-md px-3.5 hover:bg-white/15 sm:inline-flex">{name}</a>)}
+          {[["#forest", "Forest"], ["#sileru", "Sileru"], ["#hills", "Hills"], ["#lakes", "Lakes"]].map(([to, name]) => <a key={to} href={to} className="hidden min-h-11 items-center rounded-md px-3.5 hover:bg-white/15 sm:inline-flex">{name}</a>)}
           <Link href={PHOTOS_LINK} className="btn ml-1 border border-white/50 text-white hover:bg-white/15">Photos</Link>
         </nav>
       </div>
@@ -158,8 +177,7 @@ function Hero() {
           </h1>
           <p className="hero-late mt-5 max-w-lg text-lg text-white/90">Add your trip photos and videos in original quality, and see everyone&apos;s in one gallery.</p>
           <div className="hero-late mt-7 flex flex-wrap gap-3" style={{ animationDelay: "0.85s" }}>
-            <Link href={PHOTOS_LINK} className="btn group min-h-12 bg-sand px-6 text-forest-deep hover:bg-white">See the photos <ArrowRight size="1.125rem" className="transition-transform group-hover:translate-x-1" aria-hidden /></Link>
-            <Link href={UPLOAD_LINK} className="btn min-h-12 border border-white/60 px-6 text-white hover:bg-white/15">Add yours</Link>
+            <TripButtons />
           </div>
         </div>
 
@@ -213,6 +231,46 @@ function Forest() {
               <figcaption>{name}</figcaption>
             </figure>
           ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** The two ways into the app: a jeep on its way, and a camera that prints. */
+function TripButtons() {
+  return (
+    <>
+      <Link href={PHOTOS_LINK} className="trip-btn bg-sand text-forest-deep hover:bg-white"><JeepScene /><span>See the photos</span><ArrowRight size="1.375rem" className="trip-arrow" aria-hidden /></Link>
+      <Link href={UPLOAD_LINK} className="trip-btn bg-night/55 text-white outline-1 -outline-offset-1 outline-white/60 hover:bg-night/75"><CameraScene /><span>Add yours</span></Link>
+    </>
+  );
+}
+
+/** Seven stops that slide past along the river while the page is scrolled. */
+function River() {
+  return (
+    <section id="sileru" aria-labelledby="sileru-title" className="river" data-scroll="pin">
+      <div className="river-view">
+        <div className="px-5 md:px-12">
+          <h2 id="sileru-title" className="landing-title font-bold text-white">Follow the Sileru</h2>
+          <p className="mt-2 max-w-lg text-lg text-white/85">Dams, power houses and waterfalls, deep in the same forest.</p>
+        </div>
+        <div className="river-window" tabIndex={-1}>
+          <ol className="river-row" data-run>
+            {RIVER.map(({ name, text, photo, Scene }) => (
+              <li key={name} className="river-stop">
+                <div className="river-card">
+                  {photo && <Picture photo={photo} sizes="(min-width: 60rem) 26rem, 72vw" className="absolute inset-0 size-full" />}
+                  {Scene && <><Scene /><span className="absolute right-3 top-3 rounded-sm bg-night/65 px-2 py-0.5 text-xs font-semibold text-white">Drawing</span></>}
+                </div>
+                <span className="river-buoy" aria-hidden />
+                <h3 className="text-2xl font-bold tracking-tight text-white">{name}</h3>
+                <p className="mt-1 text-white/80">{text}</p>
+              </li>
+            ))}
+            <li aria-hidden className="river-water"><svg viewBox="0 0 2400 40" preserveAspectRatio="none"><path d="M0 20C50 4 100 4 150 20S250 36 300 20 400 4 450 20 550 36 600 20 700 4 750 20 850 36 900 20 1000 4 1050 20 1150 36 1200 20 1300 4 1350 20 1450 36 1500 20 1600 4 1650 20 1750 36 1800 20 1900 4 1950 20 2050 36 2100 20 2200 4 2250 20 2350 36 2400 20" vectorEffect="non-scaling-stroke" /></svg></li>
+          </ol>
         </div>
       </div>
     </section>
@@ -301,8 +359,7 @@ function Closing() {
       <div className="px-5 py-32 text-center text-white md:py-48">
         <h2 id="closing-title" data-reveal className="landing-title mx-auto max-w-3xl font-bold">Your friends&apos; photos are waiting</h2>
         <div data-reveal className="mt-8 flex flex-wrap justify-center gap-3">
-          <Link href={PHOTOS_LINK} className="btn min-h-12 bg-sand px-6 text-forest-deep hover:bg-white">See the photos</Link>
-          <Link href={UPLOAD_LINK} className="btn min-h-12 border border-white/60 px-6 text-white hover:bg-white/15">Add yours</Link>
+          <TripButtons />
         </div>
       </div>
       <footer className="px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-sm text-night-text/85 md:px-12">
@@ -311,7 +368,7 @@ function Closing() {
           <Link href="/admin" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">Admin sign-in</Link>
           <details className="open:basis-full">
             <summary className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">Photo credits</summary>
-            <p className="pb-2">The photos on this page come from Wikimedia Commons. They were resized and are partly cropped.</p>
+            <p className="pb-2">The photos on this page come from Wikimedia Commons. They were resized, are partly cropped, and one was brightened.</p>
             <ul className="grid gap-x-8 pb-4 md:grid-cols-2">
               {CREDITS.map((c) => <li key={c.page} className="py-1.5"><a href={c.page} target="_blank" rel="noreferrer" className="break-words underline underline-offset-4">{c.title}</a> by {c.by}, <a href={c.licenceUrl} target="_blank" rel="noreferrer" className="underline underline-offset-4">{c.licence}</a></li>)}
             </ul>
