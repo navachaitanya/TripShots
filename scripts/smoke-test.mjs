@@ -476,7 +476,9 @@ try {
   };
   const asha = visitor("10.0.0.3");
   const { back, done } = await googleSignIn(asha, "asha@example.test");
-  check("Google sign-in returns to the site", done.status === 302 && done.headers.get("location") === "/TripShots/", done.headers.get("location"));
+  const page = async (path) => (await fetch(`${site}${path}`)).text();
+  check("the plain address shows the landing page, a shared link does not", (await page("")).includes("closing-title") && !(await page("?trip=folder-4")).includes("closing-title"));
+  check("Google sign-in returns to the site", done.status === 302 && done.headers.get("location") === "/TripShots/?view=gallery", done.headers.get("location"));
   const session = (await asha("session")).body;
   check("a new account waits for approval", session.waiting && session.role === null && (await asha("folders")).status === 401, session);
   check("a sign-in answer cannot be used by someone else", (await visitor()(back)).headers.get("location").endsWith("signin=failed"));

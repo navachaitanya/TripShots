@@ -51,7 +51,7 @@ async function finish(req: NextRequest): Promise<string> {
 
 /** Google sends the visitor back here. */
 export async function GET(req: NextRequest) {
-  const headers = new Headers({ "Cache-Control": "no-store", Location: "/TripShots/" });
+  const headers = new Headers({ "Cache-Control": "no-store", Location: "/TripShots/?view=gallery" });
   headers.append("Set-Cookie", cookie(req, ATTEMPT_COOKIE, "", 0));
   try {
     headers.append("Set-Cookie", await finish(req));

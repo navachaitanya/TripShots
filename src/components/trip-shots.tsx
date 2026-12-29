@@ -75,7 +75,7 @@ export function TripShots() {
         setLink(via);
         // Copying the address must not pass this person's link on.
         query.delete("via");
-        history.replaceState(null, "", query.size ? `?${query}` : location.pathname);
+        history.replaceState(null, "", query.size ? `?${query}` : "?view=gallery");
       }
       const wanted = result.trips.find((t) => t.id === query.get("trip")) ?? result.trips[0];
       setTripId(wanted?.id ?? null);
@@ -196,13 +196,13 @@ export function TripShots() {
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[18.5rem_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-dvh flex-col gap-8 overflow-y-auto border-r border-line px-4 py-6 md:flex">
-        <div className="px-2"><Logo /></div>
+        <Link href="/" className="self-start rounded-sm px-2" aria-label="TripShots home"><Logo /></Link>
         {tripList}
         {signedInAs}
       </aside>
 
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-sand px-4 pb-2 pt-[max(8px,env(safe-area-inset-top))] md:hidden">
-        <Logo />
+        <Link href="/" className="rounded-sm" aria-label="TripShots home"><Logo /></Link>
         <div className="flex items-center gap-1">
         {account}
         <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>

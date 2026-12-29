@@ -212,7 +212,7 @@ export function Admin() {
         </ul>
       </nav>
       <div className="mt-auto grid gap-1 border-t border-line pt-3">
-        <Link href="/" className="flex min-h-11 items-center gap-3 rounded-md px-3 hover:bg-[#ebe4d4]"><Images size="1.1875rem" className="shrink-0 text-muted" aria-hidden /> View the trips</Link>
+        <Link href="/?view=gallery" className="flex min-h-11 items-center gap-3 rounded-md px-3 hover:bg-[#ebe4d4]"><Images size="1.1875rem" className="shrink-0 text-muted" aria-hidden /> View the trips</Link>
         <p className="truncate px-3 pt-1 text-sm text-muted">Signed in as {superadmin ? "superadmin" : visitor.name ?? visitor.email}</p>
       </div>
     </>
@@ -446,7 +446,7 @@ function SignIn({ onDone }: { onDone: () => void }) {
         {captcha.box}
         <button type="submit" disabled={busy} className="btn mt-4 w-full bg-forest text-white hover:bg-forest-deep disabled:opacity-60">{busy ? "Checking" : "Sign in"}</button>
       </form>
-      <Link href="/" className="mt-6 inline-flex min-h-11 items-center self-start text-sm text-muted underline underline-offset-4 hover:text-ink">{friends === "sign-in" ? "Friends sign in here" : "Back to the trips"}</Link>
+      <Link href="/?view=gallery" className="mt-6 inline-flex min-h-11 items-center self-start text-sm text-muted underline underline-offset-4 hover:text-ink">{friends === "sign-in" ? "Friends sign in here" : "Back to the trips"}</Link>
     </main>
   );
 }

@@ -81,7 +81,7 @@ export default async function PrivacyPage() {
           {text.map((paragraph) => <p key={paragraph} className="mt-2 leading-relaxed">{paragraph}</p>)}
         </section>
       ))}
-      <Link href="/" className="btn mt-10 bg-forest text-white hover:bg-forest-deep">Back to the trips</Link>
+      <Link href="/?view=gallery" className="btn mt-10 bg-forest text-white hover:bg-forest-deep">Back to the trips</Link>
     </main>
   );
 }

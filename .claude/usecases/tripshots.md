@@ -57,6 +57,9 @@ Hosted under a subpath: `www.<domain>/TripShots/` (domain to be supplied later).
 - Trips (2026-12-29): admins create and rename trips and folders at Admin > Trips. Deleting stays in Google Drive. An account
   that is linked to a renamed folder follows, unless another trip still has the old name.
 - Details (2026-12-29): every number on the admin pages opens what is behind it (visitors, shared links, people, trips).
+- Landing page (2026-12-29): the plain address shows it; any query (`?trip=`, `?view=gallery`) opens the photos, so shared
+  links skip it. Photos in `src/landing` are from Wikimedia Commons (approved by the owner); their licences need the credits
+  in `src/lib/landing-photos.ts` to stay on the page. To use own photos, replace the files and remove their credit.
 - Size (2026-12-29): everything is in rem and compact, as the owner asked (smaller and crisp, not larger): the root is
   15 px on phones, 14 px on computers, 16 px from 2560 px and 19 px from 3520 px. The sidebar starts at 60rem and the
   gallery fits as many tiles as the screen allows. Gallery tiles load 480, 800 or 1280 px previews, depending on the screen.

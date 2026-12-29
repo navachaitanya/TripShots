@@ -14,7 +14,7 @@ export function restoreAddress() {
   try {
     const saved = sessionStorage.getItem(RETURN_KEY);
     sessionStorage.removeItem(RETURN_KEY);
-    if (saved && !location.search) history.replaceState(null, "", saved);
+    if (saved && !new URLSearchParams(location.search).has("signin")) history.replaceState(null, "", saved);
   } catch {}
 }
 
@@ -30,7 +30,7 @@ export function Gate({ session, onEnter }: { session: Session; onEnter: () => vo
     if (query.get("signin") !== "failed") return;
     setError("Google sign-in did not finish. Try again.");
     query.delete("signin");
-    history.replaceState(null, "", query.size ? `?${query}` : location.pathname);
+    history.replaceState(null, "", query.size ? `?${query}` : "?view=gallery");
   }, []);
 
   // Coming back from Google with the back button shows this page as it was left.
